@@ -231,6 +231,9 @@ vi.mock("@/components/modals/ExpressionSortModal/ExpressionSortModal", () => ({
 vi.mock("@/components/modals/ImportUrlsModal/ImportUrlsModal", () => ({
   default: () => null,
 }));
+vi.mock("@/components/modals/DownloadQueueModal/DownloadQueueModal", () => ({
+  default: () => null,
+}));
 vi.mock("@/components/modals/TokenPassingModal/TokenPassingModal", () => ({
   default: () => null,
 }));

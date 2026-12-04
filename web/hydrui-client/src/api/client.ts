@@ -16,6 +16,8 @@ import {
   AddUrlResponseSchema,
   ArchiveFilesRequest,
   AssociateUrlRequest,
+  ClearFileDeletionRecordRequest,
+  ClosePageRequest,
   DeleteFilesRequest,
   DeleteNotesRequest,
   DismissPopupRequest,
@@ -30,6 +32,9 @@ import {
   HttpClient,
   HttpRequestOptions,
   HttpResponse,
+  NewPageRequest,
+  NewPageResponse,
+  NewPageResponseSchema,
   PageInfoParams,
   PageInfoResponse,
   PageInfoResponseSchema,
@@ -53,6 +58,9 @@ import {
   TagsSearchParams,
   UnarchiveFilesRequest,
   UndeleteFilesRequest,
+  UrlFilesParams,
+  UrlFilesResponse,
+  UrlFilesResponseSchema,
 } from "./types";
 
 const createDemoBackend = isDemoMode
@@ -409,11 +417,34 @@ export class HydrusClient {
   /**
    * Get information about a specific page
    */
-  async getPageInfo(pageKey: string): Promise<PageInfoResponse> {
-    const params: PageInfoParams = { page_key: pageKey };
+  async getPageInfo(
+    pageKey: string,
+    simple?: boolean,
+    signal?: AbortSignal,
+  ): Promise<PageInfoResponse> {
+    const params: PageInfoParams =
+      simple === undefined
+        ? { page_key: pageKey }
+        : { page_key: pageKey, simple };
     return this.get("/manage_pages/get_page_info", PageInfoResponseSchema, {
       params,
+      signal,
     });
+  }
+
+  /**
+   * Create a new page in Hydrus
+   */
+  async newPage(body: NewPageRequest): Promise<NewPageResponse> {
+    return this.post("/manage_pages/new_page", NewPageResponseSchema, { body });
+  }
+
+  /**
+   * Close a page in Hydrus (requires Hydrus Client API v97+)
+   */
+  async closePage(pageKey: string): Promise<void> {
+    const body: ClosePageRequest = { page_key: pageKey };
+    return this.postEmpty("/manage_pages/close_page", { body });
   }
 
   /**
@@ -539,6 +570,24 @@ export class HydrusClient {
   }
 
   /**
+   * Get files and import statuses associated with a URL
+   */
+  async getUrlFiles(
+    url: string,
+    doublecheckFileSystem?: boolean,
+    signal?: AbortSignal,
+  ): Promise<UrlFilesResponse> {
+    const params: UrlFilesParams =
+      doublecheckFileSystem === undefined
+        ? { url }
+        : { url, doublecheck_file_system: doublecheckFileSystem };
+    return this.get("/add_urls/get_url_files", UrlFilesResponseSchema, {
+      params,
+      signal,
+    });
+  }
+
+  /**
    * Associate a URL with a file
    */
   async associateUrl(body: AssociateUrlRequest): Promise<void> {
@@ -601,5 +650,11 @@ export class HydrusClient {
 
   async undeleteFiles(body: UndeleteFilesRequest): Promise<void> {
     return this.postEmpty("/add_files/undelete_files", { body });
+  }
+
+  async clearFileDeletionRecord(
+    body: ClearFileDeletionRecordRequest,
+  ): Promise<void> {
+    return this.postEmpty("/add_files/clear_file_deletion_record", { body });
   }
 }

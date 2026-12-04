@@ -40,7 +40,7 @@ const ImportUrlsModal: React.FC<ImportUrlModalProps> = ({
   } = useToastStore();
 
   // State for URLs and tags
-  const [urls, setUrls] = useState<string[]>([]);
+  const [urlText, setUrlText] = useState("");
   const [tagsByService, setTagsByService] = useState<TagsByService>({});
   const [activeServiceKey, setActiveServiceKey] = useState<string | null>(null);
   const {
@@ -50,6 +50,15 @@ const ImportUrlsModal: React.FC<ImportUrlModalProps> = ({
   const [isImporting, setIsImporting] = useState(false);
   const [progress, setProgress] = useState({ completed: 0, total: 0 });
   const [error, setError] = useState<string | null>(null);
+
+  const urls = useMemo(
+    () =>
+      urlText
+        .split("\n")
+        .map((url) => url.trim())
+        .filter((url) => url.length > 0),
+    [urlText],
+  );
 
   // Get available tag services
   const tagServices = useMemo(
@@ -84,12 +93,7 @@ const ImportUrlsModal: React.FC<ImportUrlModalProps> = ({
 
   // Handle URL input
   const handleUrlInput = (text: string) => {
-    // Split by newlines and filter out empty lines
-    const newUrls = text
-      .split("\n")
-      .map((url) => url.trim())
-      .filter((url) => url.length > 0);
-    setUrls(newUrls);
+    setUrlText(text);
   };
 
   // Handle tag input for a service
@@ -122,8 +126,8 @@ const ImportUrlsModal: React.FC<ImportUrlModalProps> = ({
     setProgress({ completed: 0, total: urls.length });
     setError(null);
 
-    let successCount = 0,
-      failureCount = 0;
+    let successCount = 0;
+    const failedUrls: string[] = [];
     try {
       await Promise.all(
         urls.map(async (url) => {
@@ -138,28 +142,42 @@ const ImportUrlsModal: React.FC<ImportUrlModalProps> = ({
             }
             await client.addUrl(request);
             successCount++;
+          } catch (error) {
+            addToast(`Error importing ${url}: ${error}`, "error");
+            console.error(`Failed to import URL: ${url}`, error);
+            failedUrls.push(url);
+          } finally {
             setProgress((prev) => ({
               ...prev,
               completed: prev.completed + 1,
             }));
-          } catch (error) {
-            addToast(`Error importing ${url}: ${error}`, "error");
-            console.error(`Failed to import URL: ${url}`, error);
-            failureCount++;
           }
         }),
       );
-      onClose();
 
-      addToast(
-        `Import finished. ${successCount} URL(s) imported, ${failureCount} failed.`,
-        "success",
-      );
-
-      if (pageType === "hydrus") {
+      if (pageType === "hydrus" && successCount > 0) {
         setTimeout(() => {
           updatePageContents(pageKey, pageType);
         }, 1000);
+      }
+
+      if (failedUrls.length > 0) {
+        setUrlText(failedUrls.join("\n"));
+        setError(
+          `${failedUrls.length} URL(s) failed to submit and were kept above so you can retry.`,
+        );
+        if (successCount > 0) {
+          addToast(
+            `Imported ${successCount} URL(s); ${failedUrls.length} failed.`,
+            "warning",
+          );
+        }
+      } else {
+        onClose();
+        addToast(
+          `Import finished. ${successCount} URL(s) imported.`,
+          "success",
+        );
       }
     } catch (error) {
       console.error("Failed to import URLs:", error);
@@ -202,6 +220,7 @@ const ImportUrlsModal: React.FC<ImportUrlModalProps> = ({
                 <textarea
                   className="import-urls-modal-textarea"
                   placeholder="Enter URLs here..."
+                  value={urlText}
                   onChange={(e) => handleUrlInput(e.target.value)}
                   disabled={isImporting}
                   inputMode="url"

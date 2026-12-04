@@ -17,6 +17,7 @@ import {
   MinusCircleIcon,
   PencilSquareIcon,
   PlusIcon,
+  QueueListIcon,
   ShareIcon,
   TagIcon,
   TrashIcon,
@@ -38,6 +39,7 @@ import { FileMetadata } from "@/api/types";
 import ArchiveDeleteFilterModal from "@/components/modals/ArchiveDeleteFilterModal/ArchiveDeleteFilterModal";
 import BatchAutoTagModal from "@/components/modals/BatchAutoTagModal/BatchAutoTagModal";
 import ConfirmModal from "@/components/modals/ConfirmModal/ConfirmModal";
+import DownloadQueueModal from "@/components/modals/DownloadQueueModal/DownloadQueueModal";
 import EditNotesModal from "@/components/modals/EditNotesModal/EditNotesModal";
 import EditTagsModal from "@/components/modals/EditTagsModal/EditTagsModal";
 import EditUrlsModal from "@/components/modals/EditUrlsModal/EditUrlsModal";
@@ -49,6 +51,10 @@ import TokenPassingModal from "@/components/modals/TokenPassingModal/TokenPassin
 import Crash from "@/components/widgets/Crash/Crash";
 import ScrollView from "@/components/widgets/ScrollView/ScrollView";
 import { HydrusFileType, filetypeEnumToExt } from "@/constants/filetypes";
+import {
+  getImporterPageTypeLabel,
+  isImporterPageType,
+} from "@/constants/imports";
 import { FileRelationshipStatus } from "@/constants/relationships";
 import { renderDispatch } from "@/file/renderers";
 import { useContextMenu } from "@/hooks/useContextMenu";
@@ -145,6 +151,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       addSelectedFiles,
       clearSelectedFiles,
       updatePageContents,
+      refreshQueueSummary,
       refreshPage,
       setActiveFileId,
       markActiveFileAsBetter,
@@ -167,6 +174,8 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     isLoadingFiles,
     error,
     pageType,
+    activeHydrusPageType = null,
+    activePageQueueSummary = null,
   } = usePageStore();
 
   const { thumbnailSize, useVirtualViewport, allowTokenPassing } =
@@ -195,6 +204,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
   const [showEditUrlsModal, setShowEditUrlsModal] = useState(false);
   const [showEditNotesModal, setShowEditNotesModal] = useState(false);
   const [showImportUrlsModal, setShowImportUrlsModal] = useState(false);
+  const [showDownloadQueueModal, setShowDownloadQueueModal] = useState(false);
   const [showTokenPassingModal, setShowTokenPassingModal] = useState(false);
   const [showBatchAutotagModal, setShowBatchAutotagModal] = useState(false);
   const [showConfirmDeleteModal, setShowConfirmDeleteModal] = useState(false);
@@ -226,12 +236,36 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     showEditUrlsModal ||
     showEditNotesModal ||
     showImportUrlsModal ||
+    showDownloadQueueModal ||
     showTokenPassingModal ||
     showBatchAutotagModal ||
     showConfirmDeleteModal ||
     showExpressionFilterModal ||
     showExpressionSortModal ||
     showArchiveDeleteFilter;
+
+  const isImporterPage =
+    pageType === "hydrus" &&
+    (isImporterPageType(activeHydrusPageType) ||
+      activePageQueueSummary !== null);
+
+  // Poll queue summary while a downloader tab has active pending imports.
+  useEffect(() => {
+    if (
+      pageType !== "hydrus" ||
+      !activePageQueueSummary ||
+      activePageQueueSummary.pendingCount <= 0 ||
+      !refreshQueueSummary
+    ) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      void refreshQueueSummary(pageKey);
+    }, 5000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [activePageQueueSummary, pageKey, pageType, refreshQueueSummary]);
 
   // Keep the touch drag guard current without re-registering its listeners.
   const modalOpenRef = useRef(inModal);
@@ -562,6 +596,18 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
         setShowImportUrlsModal(true);
       },
     },
+    ...(isImporterPage
+      ? [
+          {
+            id: "download-queue",
+            label: "Download Queue...",
+            icon: <QueueListIcon />,
+            onClick: () => {
+              setShowDownloadQueueModal(true);
+            },
+          },
+        ]
+      : []),
     {
       id: "refresh",
       label: "Refresh",
@@ -2096,6 +2142,68 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
           <PageSearchBar />
         </div>
       )}
+      {isImporterPage && (
+        <div className="page-queue-bar">
+          <div className="page-queue-bar-info">
+            <span className="page-queue-bar-type">
+              {activePageQueueSummary?.label ??
+                getImporterPageTypeLabel(activeHydrusPageType)}
+            </span>
+            {activePageQueueSummary && (
+              <>
+                <span className="page-queue-bar-progress">
+                  {activePageQueueSummary.totalProcessed} /{" "}
+                  {activePageQueueSummary.totalToProcess} processed
+                </span>
+                {activePageQueueSummary.pendingCount > 0 && (
+                  <span className="page-queue-pill page-queue-pill-pending">
+                    {activePageQueueSummary.pendingCount} queued
+                  </span>
+                )}
+                {activePageQueueSummary.failedCount > 0 && (
+                  <span className="page-queue-pill page-queue-pill-error">
+                    {activePageQueueSummary.failedCount} failed
+                  </span>
+                )}
+                {activePageQueueSummary.ignoredCount > 0 && (
+                  <span className="page-queue-pill page-queue-pill-ignored">
+                    {activePageQueueSummary.ignoredCount} ignored
+                  </span>
+                )}
+                {activePageQueueSummary.deletedCount > 0 && (
+                  <span className="page-queue-pill page-queue-pill-deleted">
+                    {activePageQueueSummary.deletedCount} deleted
+                  </span>
+                )}
+                {activePageQueueSummary.isPaused && (
+                  <span className="page-queue-pill page-queue-pill-paused">
+                    Paused
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <div className="page-queue-bar-actions">
+            <button
+              type="button"
+              className="page-queue-bar-button page-queue-bar-button-primary"
+              onClick={() => setShowDownloadQueueModal(true)}
+            >
+              <QueueListIcon className="page-queue-bar-icon" />
+              <span>Manage Queue</span>
+            </button>
+            <button
+              type="button"
+              className="page-queue-bar-button"
+              onClick={() => setShowImportUrlsModal(true)}
+              title="Import URLs"
+            >
+              <ArrowUpTrayIcon className="page-queue-bar-icon" />
+              <span>Import URL</span>
+            </button>
+          </div>
+        </div>
+      )}
       <div
         className={`files-grid-viewport ${
           touchSelectionMode ? "files-grid-viewport-touch-selection" : ""
@@ -2191,6 +2299,18 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
               ) : (
                 <>
                   <div>No files in this page</div>
+                  {isImporterPage && (
+                    <div className="files-grid-empty-actions">
+                      <button
+                        type="button"
+                        className="page-queue-bar-button page-queue-bar-button-primary"
+                        onClick={() => setShowDownloadQueueModal(true)}
+                      >
+                        <QueueListIcon className="page-queue-bar-icon" />
+                        <span>View Download Queue</span>
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -2358,6 +2478,13 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
           pageKey={pageKey}
           pageType={pageType}
           onClose={() => setShowImportUrlsModal(false)}
+        />
+      )}
+
+      {showDownloadQueueModal && (
+        <DownloadQueueModal
+          pageKey={pageKey}
+          onClose={() => setShowDownloadQueueModal(false)}
         />
       )}
 

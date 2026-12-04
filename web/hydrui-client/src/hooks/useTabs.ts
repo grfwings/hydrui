@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { Page } from "@/api/types";
+import { HYDRUI_TEMP_RETRY_PAGE_NAME } from "@/constants/imports";
 
 import { usePageStore } from "../store/pageStore";
 import { SEARCH_PAGE_KEY } from "../store/pageStore";
@@ -42,7 +43,9 @@ function hydrusPageToTab(page: Page): Tab {
     name: page.name,
     type: "hydrus" as const,
     closeable: true,
-    tabs: (page.pages ?? []).map(hydrusPageToTab),
+    tabs: (page.pages ?? [])
+      .filter((child) => child.name !== HYDRUI_TEMP_RETRY_PAGE_NAME)
+      .map(hydrusPageToTab),
   };
 }
 
@@ -59,8 +62,10 @@ export function useTabs(): Tab[] {
         closeable: false,
         tabs: [],
       },
-      // Hydrus pages
-      ...pages.map(hydrusPageToTab),
+      // Hydrus pages (excluding ephemeral retry tabs)
+      ...pages
+        .filter((page) => page.name !== HYDRUI_TEMP_RETRY_PAGE_NAME)
+        .map(hydrusPageToTab),
       // Virtual pages in their specified order
       ...virtualPageKeys.map((key) => ({
         key,
