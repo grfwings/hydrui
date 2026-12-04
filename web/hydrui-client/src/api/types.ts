@@ -210,6 +210,109 @@ export interface PageInfoParams {
   simple?: boolean;
 }
 
+export const ImportSeedItemSchema = z.looseObject({
+  import_data: z.string(),
+  created: z.optional(z.number()),
+  modified: z.optional(z.number()),
+  source_time: z.optional(z.nullable(z.number())),
+  status: z.number(),
+  note: z.optional(z.string()),
+  hash: z.optional(z.nullable(z.string())),
+});
+
+export type ImportSeedItem = z.infer<typeof ImportSeedItemSchema>;
+
+export const GalleryLogItemSchema = z.looseObject({
+  url: z.string(),
+  created: z.optional(z.number()),
+  modified: z.optional(z.number()),
+  status: z.number(),
+  note: z.optional(z.string()),
+});
+
+export type GalleryLogItem = z.infer<typeof GalleryLogItemSchema>;
+
+export const ImportSeedCacheInfoSchema = z.looseObject({
+  status: z.optional(z.string()),
+  simple_status: z.optional(z.string()),
+  total_processed: z.number(),
+  total_to_process: z.number(),
+  import_items: z.optional(z.array(ImportSeedItemSchema)),
+});
+
+export type ImportSeedCacheInfo = z.infer<typeof ImportSeedCacheInfoSchema>;
+
+export const GallerySeedLogInfoSchema = z.looseObject({
+  status: z.optional(z.string()),
+  simple_status: z.optional(z.string()),
+  total_processed: z.number(),
+  total_to_process: z.number(),
+  log_items: z.optional(z.array(GalleryLogItemSchema)),
+});
+
+export type GallerySeedLogInfo = z.infer<typeof GallerySeedLogInfoSchema>;
+
+export const SingleImporterInfoSchema = z.looseObject({
+  imports: ImportSeedCacheInfoSchema,
+  gallery_log: z.optional(GallerySeedLogInfoSchema),
+  files_paused: z.optional(z.boolean()),
+  gallery_paused: z.optional(z.boolean()),
+});
+
+export type SingleImporterInfo = z.infer<typeof SingleImporterInfoSchema>;
+
+export const GalleryImporterEntrySchema = z.looseObject({
+  query_text: z.optional(z.string()),
+  source: z.optional(z.string()),
+  gallery_key: z.string(),
+  files_paused: z.optional(z.boolean()),
+  gallery_paused: z.optional(z.boolean()),
+  imports: ImportSeedCacheInfoSchema,
+  gallery_log: z.optional(GallerySeedLogInfoSchema),
+});
+
+export type GalleryImporterEntry = z.infer<typeof GalleryImporterEntrySchema>;
+
+export const MultipleGalleryImportSchema = z.looseObject({
+  gallery_imports: z.array(GalleryImporterEntrySchema),
+  highlight: z.optional(z.nullable(z.string())),
+});
+
+export type MultipleGalleryImport = z.infer<typeof MultipleGalleryImportSchema>;
+
+export const WatcherImporterEntrySchema = z.looseObject({
+  url: z.string(),
+  watcher_key: z.string(),
+  created: z.optional(z.number()),
+  last_check_time: z.optional(z.number()),
+  next_check_time: z.optional(z.nullable(z.number())),
+  files_paused: z.optional(z.boolean()),
+  checking_paused: z.optional(z.boolean()),
+  checking_status: z.optional(z.number()),
+  subject: z.optional(z.string()),
+  imports: ImportSeedCacheInfoSchema,
+  gallery_log: z.optional(GallerySeedLogInfoSchema),
+});
+
+export type WatcherImporterEntry = z.infer<typeof WatcherImporterEntrySchema>;
+
+export const MultipleWatcherImportSchema = z.looseObject({
+  watcher_imports: z.array(WatcherImporterEntrySchema),
+  highlight: z.optional(z.nullable(z.string())),
+});
+
+export type MultipleWatcherImport = z.infer<typeof MultipleWatcherImportSchema>;
+
+export const PageManagementSchema = z.looseObject({
+  hdd_import: z.optional(SingleImporterInfoSchema),
+  simple_downloader_import: z.optional(SingleImporterInfoSchema),
+  urls_import: z.optional(SingleImporterInfoSchema),
+  multiple_gallery_import: z.optional(MultipleGalleryImportSchema),
+  multiple_watcher_import: z.optional(MultipleWatcherImportSchema),
+});
+
+export type PageManagement = z.infer<typeof PageManagementSchema>;
+
 // Page info response - this would contain information about files in a page
 export const PageInfoResponseSchema = z.extend(ApiResponseSchema, {
   page_info: z.looseObject({
@@ -218,7 +321,7 @@ export const PageInfoResponseSchema = z.extend(ApiResponseSchema, {
     page_state: z.number(),
     page_type: z.number(),
     is_media_page: z.boolean(),
-    management: z.optional(z.record(z.string(), z.unknown())),
+    management: z.optional(PageManagementSchema),
     media: z.optional(
       z.looseObject({
         num_files: z.number(),
@@ -229,6 +332,49 @@ export const PageInfoResponseSchema = z.extend(ApiResponseSchema, {
 });
 
 export type PageInfoResponse = z.infer<typeof PageInfoResponseSchema>;
+
+export interface NewPageRequest {
+  page_type: number;
+  page_name?: string;
+  page_of_pages_key?: string;
+  focus_page?: boolean;
+  urls?: string[];
+  url?: string;
+}
+
+export const NewPageResponseSchema = z.extend(ApiResponseSchema, {
+  page_key: z.string(),
+  page_type: z.number(),
+  page_name: z.string(),
+});
+
+export type NewPageResponse = z.infer<typeof NewPageResponseSchema>;
+
+export interface ClosePageRequest {
+  page_key: string;
+}
+
+export interface UrlFilesParams {
+  url: string;
+  doublecheck_file_system?: boolean;
+}
+
+export const UrlFileStatusSchema = z.looseObject({
+  status: z.number(),
+  hash: z.optional(z.nullable(z.string())),
+  note: z.optional(z.string()),
+});
+
+export type UrlFileStatus = z.infer<typeof UrlFileStatusSchema>;
+
+export const UrlFilesResponseSchema = z.extend(ApiResponseSchema, {
+  normalised_url: z.string(),
+  url_file_statuses: z.array(UrlFileStatusSchema),
+});
+
+export type UrlFilesResponse = z.infer<typeof UrlFilesResponseSchema>;
+
+export type ClearFileDeletionRecordRequest = FilesParam;
 
 // Add file response
 export const AddFileResponseSchema = z.extend(ApiResponseSchema, {

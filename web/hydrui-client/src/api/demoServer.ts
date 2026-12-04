@@ -1,6 +1,7 @@
 import { MemoryFile } from "hydrui-util/src/stream";
 
 import { ContentUpdateAction } from "@/constants/contentUpdates";
+import { HydrusPageType, ImportSeedStatus } from "@/constants/imports";
 import { ServiceType } from "@/constants/services";
 import { PSDParser } from "@/file/psd/parser";
 
@@ -9,13 +10,17 @@ import {
   AddFilesRequest,
   AddNotesRequest,
   AddTagsRequest,
+  AddUrlRequest,
   ArchiveFilesRequest,
   AssociateUrlRequest,
+  ClearFileDeletionRecordRequest,
+  ClosePageRequest,
   DeleteFilesRequest,
   DeleteNotesRequest,
   FileDomainParam,
   FileMetadata,
   FilesParam,
+  NewPageRequest,
   Page,
   PageInfoResponse,
   ServicesObject,
@@ -376,6 +381,42 @@ export class DemoServer implements HttpHandler {
     media: { num_files: 2, hash_ids: [1, 2] },
   };
 
+  private downloadsPage: FullPage = {
+    name: "downloads",
+    page_key:
+      "796472756964656d6f646f776e6c6f616473706167656b657930303030303031",
+    page_state: 0,
+    page_type: HydrusPageType.URL_DOWNLOADER,
+    is_media_page: true,
+    selected: false,
+    management: {
+      urls_import: {
+        files_paused: false,
+        imports: {
+          status: "1 successful, 1 failed",
+          simple_status: "1 - 1F",
+          total_processed: 2,
+          total_to_process: 2,
+          import_items: [
+            {
+              import_data: "https://hydrui.dev/demo/files/1.gif",
+              status: ImportSeedStatus.SUCCESSFUL_BUT_REDUNDANT,
+              note: "already in db",
+              hash: "fd6c0bd7c2fc7a9be7fd8a68ebad99bc7cd4eb91eb017309e40560ce397c059d",
+            },
+            {
+              import_data: "https://example.invalid/unreachable-image.png",
+              status: ImportSeedStatus.ERROR,
+              note: "Connection timed out",
+              hash: null,
+            },
+          ],
+        },
+      },
+    },
+    media: { num_files: 1, hash_ids: [1] },
+  };
+
   private rootPage: FullPage = {
     name: "top page notebook",
     page_key:
@@ -384,7 +425,7 @@ export class DemoServer implements HttpHandler {
     page_type: 10,
     is_media_page: false,
     selected: true,
-    pages: [this.filesPage],
+    pages: [this.filesPage, this.downloadsPage],
   };
 
   private pagesMap: Record<string, FullPage> = {
@@ -392,6 +433,8 @@ export class DemoServer implements HttpHandler {
       this.rootPage,
     "683726b58fd4361b6c8e616f43e276bedd1f04374a0fab808b97542f0d7f242c":
       this.filesPage,
+    "796472756964656d6f646f776e6c6f616473706167656b657930303030303031":
+      this.downloadsPage,
   };
 
   private fileTagsById: Record<number, Record<string, string[]>> = {
@@ -1304,6 +1347,113 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
     return emptyResponse();
   }
 
+  private async clearFileDeletionRecord(body: Blob) {
+    const request: ClearFileDeletionRecordRequest = JSON.parse(
+      await body.text(),
+    );
+    for (const file of this.fileMetadata(request)) {
+      file.is_deleted = false;
+    }
+    return emptyResponse();
+  }
+
+  private async addUrl(body: Blob) {
+    const request: AddUrlRequest = JSON.parse(await body.text());
+    const targetPage =
+      (request.destination_page_key
+        ? this.pagesMap[request.destination_page_key]
+        : undefined) ?? this.downloadsPage;
+    const urlsImport = targetPage.management?.urls_import;
+    if (urlsImport) {
+      const items = urlsImport.imports.import_items ?? [];
+      const existing = items.find((i) => i.import_data === request.url);
+      if (existing) {
+        if (existing.status === ImportSeedStatus.ERROR) {
+          existing.status = ImportSeedStatus.UNKNOWN;
+          existing.note = "";
+        }
+      } else {
+        items.push({
+          import_data: request.url,
+          status: ImportSeedStatus.UNKNOWN,
+          note: "",
+          hash: null,
+        });
+      }
+      urlsImport.imports.import_items = items;
+      urlsImport.imports.total_to_process = items.length;
+      urlsImport.imports.total_processed = items.filter(
+        (i) => i.status !== ImportSeedStatus.UNKNOWN,
+      ).length;
+    }
+    return jsonResponse({
+      human_result_text: `"${request.url}" URL added successfully.`,
+      normalised_url: request.url,
+    });
+  }
+
+  private async getUrlFiles(params: URLSearchParams) {
+    const url = this.requiredParam(params, "url");
+    return jsonResponse({
+      normalised_url: url,
+      url_file_statuses: [],
+    });
+  }
+
+  private async newPage(body: Blob) {
+    const request: NewPageRequest = JSON.parse(await body.text());
+    const pageKey = Math.random().toString(16).slice(2).padEnd(64, "0");
+    const pageName = request.page_name || "new page";
+    const created: FullPage = {
+      name: pageName,
+      page_key: pageKey,
+      page_state: 0,
+      page_type: request.page_type,
+      is_media_page: request.page_type !== HydrusPageType.PAGE_OF_PAGES,
+      selected: Boolean(request.focus_page),
+      management:
+        request.page_type === HydrusPageType.URL_DOWNLOADER
+          ? {
+              urls_import: {
+                files_paused: false,
+                imports: {
+                  status: "",
+                  simple_status: "0",
+                  total_processed: 0,
+                  total_to_process: (request.urls ?? []).length,
+                  import_items: (request.urls ?? []).map((u) => ({
+                    import_data: u,
+                    status: ImportSeedStatus.UNKNOWN,
+                    note: "",
+                    hash: null,
+                  })),
+                },
+              },
+            }
+          : {},
+      media: { num_files: 0, hash_ids: [] },
+    };
+    this.pagesMap[pageKey] = created;
+    this.rootPage.pages = [...(this.rootPage.pages ?? []), created];
+    return jsonResponse({
+      page_key: pageKey,
+      page_type: request.page_type,
+      page_name: pageName,
+    });
+  }
+
+  private async closePage(body: Blob) {
+    const request: ClosePageRequest = JSON.parse(await body.text());
+    if (!this.pagesMap[request.page_key]) {
+      return notFound(`Could not find that page!`);
+    }
+    delete this.pagesMap[request.page_key];
+    this.rootPage.pages = (this.rootPage.pages ?? []).filter(
+      (p) => p.page_key !== request.page_key,
+    );
+    return emptyResponse();
+  }
+
   private async archiveFiles(body: Blob) {
     const request: ArchiveFilesRequest = JSON.parse(await body.text());
     for (const file of this.fileMetadata(request)) {
@@ -1356,6 +1506,10 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
         return this.getPageInfo(url.searchParams);
       case "/manage_pages/add_files":
         return this.addFiles(body);
+      case "/manage_pages/new_page":
+        return this.newPage(body);
+      case "/manage_pages/close_page":
+        return this.closePage(body);
       case "/get_files/file_metadata":
         return this.getFileMetadata(url.searchParams);
       case "/get_files/search_files":
@@ -1364,6 +1518,10 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
         return this.searchTags(url.searchParams);
       case "/add_tags/add_tags":
         return this.addTags(body);
+      case "/add_urls/add_url":
+        return this.addUrl(body);
+      case "/add_urls/get_url_files":
+        return this.getUrlFiles(url.searchParams);
       case "/add_urls/associate_url":
         return this.associateUrl(body);
       case "/add_notes/delete_notes":
@@ -1376,6 +1534,8 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
         return this.deleteFiles(body);
       case "/add_files/undelete_files":
         return this.undeleteFiles(body);
+      case "/add_files/clear_file_deletion_record":
+        return this.clearFileDeletionRecord(body);
       case "/add_files/archive_files":
         return this.archiveFiles(body);
       case "/add_files/unarchive_files":

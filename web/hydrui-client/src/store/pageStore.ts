@@ -6,6 +6,7 @@ import { FileRelationship } from "@/constants/relationships";
 import { client, useApiStore } from "@/store/apiStore";
 import { useSearchStore } from "@/store/searchStore";
 import { jsonStorage } from "@/store/storage";
+import { type QueueSummary, summarizePageQueue } from "@/utils/downloadQueue";
 import { isDemoMode } from "@/utils/modes";
 
 import {
@@ -70,6 +71,9 @@ interface PageState extends PersistedState {
   currentAbortController: AbortController | null;
   metadataLoadController: MetadataLoadController | null;
   startupInitialized: boolean;
+  activeHydrusPageType: number | null;
+  activePageQueueSummary: QueueSummary | null;
+  hydrusApiVersion: number | null;
   // Pages whose owner asked for their full metadata at least once. Persisted so
   // a reload (mobile browsers discard background tabs) does not pause them
   // again behind the eager-load threshold.
@@ -79,6 +83,11 @@ interface PageState extends PersistedState {
     initializeStartup: () => Promise<void>;
     setPage: (pageKey: string, type: PageType) => Promise<void>;
     updatePageContents: (pageKey: string, type: PageType) => Promise<void>;
+    refreshQueueSummary: (pageKey: string) => Promise<void>;
+    setActivePageQueueSummary: (
+      pageKey: string,
+      summary: QueueSummary | null,
+    ) => void;
     refreshPage: (pageKey: string, type: PageType) => Promise<void>;
     fetchPages: () => Promise<void>;
     setSelectedPageKeys: (keys: string[]) => void;
@@ -540,6 +549,8 @@ export const usePageStore = create<PageState>()(
           fileIdToIndex: new Map(),
           activePageKey: pageKey,
           pageType: type,
+          activeHydrusPageType: null,
+          activePageQueueSummary: null,
           error: null,
           isLoadingFiles: true,
           isLoadingAwake: true,
@@ -598,6 +609,9 @@ export const usePageStore = create<PageState>()(
         currentAbortController: null,
         metadataLoadController: null,
         startupInitialized: false,
+        activeHydrusPageType: null,
+        activePageQueueSummary: null,
+        hydrusApiVersion: null,
         eagerLoadPageKeys: [],
 
         actions: {
@@ -717,6 +731,11 @@ export const usePageStore = create<PageState>()(
                   if (get().activePageKey !== pageKey) return;
                   set({
                     pageName: pageInfo.page_info.name,
+                    activeHydrusPageType: pageInfo.page_info.page_type,
+                    activePageQueueSummary: summarizePageQueue(
+                      pageInfo.page_info,
+                    ),
+                    hydrusApiVersion: pageInfo.version,
                   });
                   const fileIds = pageInfo.page_info.media?.hash_ids || [];
                   await updateWithFileIds(fileIds, pageKey, requestId);
@@ -724,7 +743,11 @@ export const usePageStore = create<PageState>()(
                 }
 
                 case "search": {
-                  set({ pageName: "Search" });
+                  set({
+                    pageName: "Search",
+                    activeHydrusPageType: null,
+                    activePageQueueSummary: null,
+                  });
                   const fileIds = useSearchStore.getState().searchResults;
                   set({
                     isLoadingFiles: fileIds.length > 0,
@@ -742,6 +765,8 @@ export const usePageStore = create<PageState>()(
                   }
                   set({
                     pageName: virtualPage.name,
+                    activeHydrusPageType: null,
+                    activePageQueueSummary: null,
                   });
                   await updateWithFileIds(
                     virtualPage.fileIds,
@@ -761,6 +786,61 @@ export const usePageStore = create<PageState>()(
                   isLoadingAwake: false,
                 });
               }
+            }
+          },
+
+          refreshQueueSummary: async (pageKey: string) => {
+            if (
+              get().activePageKey !== pageKey ||
+              get().pageType !== "hydrus"
+            ) {
+              return;
+            }
+            try {
+              const pageInfo = await client.getPageInfo(pageKey);
+              if (
+                get().activePageKey !== pageKey ||
+                get().pageType !== "hydrus"
+              ) {
+                return;
+              }
+              const nextSummary = summarizePageQueue(pageInfo.page_info);
+              const nextFileIds = pageInfo.page_info.media?.hash_ids || [];
+              const currentFileIds = get().fileIds;
+              set({
+                pageName: pageInfo.page_info.name,
+                activeHydrusPageType: pageInfo.page_info.page_type,
+                activePageQueueSummary: nextSummary,
+                hydrusApiVersion: pageInfo.version,
+              });
+              if (
+                !get().isLoadingFiles &&
+                !selectionsEqual(currentFileIds, nextFileIds)
+              ) {
+                const currentSet = new Set(currentFileIds);
+                const addedIds = nextFileIds.filter(
+                  (id) => !currentSet.has(id),
+                );
+                if (
+                  addedIds.length > 0 &&
+                  nextFileIds.length === currentFileIds.length + addedIds.length
+                ) {
+                  await get().actions.addFilesToView(addedIds);
+                } else {
+                  await get().actions.updatePageContents(pageKey, "hydrus");
+                }
+              }
+            } catch (error) {
+              console.error("Failed to refresh queue summary:", error);
+            }
+          },
+
+          setActivePageQueueSummary: (
+            pageKey: string,
+            summary: QueueSummary | null,
+          ) => {
+            if (get().activePageKey === pageKey) {
+              set({ activePageQueueSummary: summary });
             }
           },
 
