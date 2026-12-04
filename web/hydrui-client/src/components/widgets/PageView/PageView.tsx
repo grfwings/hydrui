@@ -49,6 +49,7 @@ import TokenPassingModal from "@/components/modals/TokenPassingModal/TokenPassin
 import Crash from "@/components/widgets/Crash/Crash";
 import ScrollView from "@/components/widgets/ScrollView/ScrollView";
 import { HydrusFileType, filetypeEnumToExt } from "@/constants/filetypes";
+import { FileRelationshipStatus } from "@/constants/relationships";
 import { renderDispatch } from "@/file/renderers";
 import { useContextMenu } from "@/hooks/useContextMenu";
 import useLongPress from "@/hooks/useLongPress";
@@ -87,6 +88,29 @@ const TOUCH_SELECTION_BAR_OFFSET = 72;
 // Referentially stable empty array.
 const EMPTY_ARRAY: never[] = [];
 
+// Wording follows Hydrus's duplicate status names.
+const RELATIONSHIP_STATUS_DESCRIPTIONS: Record<FileRelationshipStatus, string> =
+  {
+    [FileRelationshipStatus.DUPLICATES]: "duplicates",
+    [FileRelationshipStatus.ALTERNATES]: "alternates",
+    [FileRelationshipStatus.FALSE_POSITIVES]: "not related/false positives",
+    [FileRelationshipStatus.POTENTIAL_DUPLICATES]: "potential duplicates",
+  };
+
+// Same order as the Hydrus 'file relationships' menu.
+const RELATIONSHIP_VIEW_ITEMS = [
+  { id: "view-duplicates", status: FileRelationshipStatus.DUPLICATES },
+  { id: "view-alternates", status: FileRelationshipStatus.ALTERNATES },
+  {
+    id: "view-false-positives",
+    status: FileRelationshipStatus.FALSE_POSITIVES,
+  },
+  {
+    id: "view-potential-duplicates",
+    status: FileRelationshipStatus.POTENTIAL_DUPLICATES,
+  },
+] as const;
+
 function isTouchPointerType(pointerType: string | undefined): boolean {
   return pointerType === "touch" || pointerType === "pen";
 }
@@ -124,6 +148,9 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       refreshPage,
       setActiveFileId,
       markActiveFileAsBetter,
+      markActiveFileAsSameQuality,
+      markSelectedFilesAsAlternates,
+      markActiveFileAsKing,
       addFilesToPage,
       removeFilesFromPage,
       archiveFiles,
@@ -460,6 +487,34 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       fileIds: results.file_ids,
     });
     setPage(query, "virtual");
+  };
+
+  // Open the files that have the given relationship with one file in a new
+  // page, like Hydrus's 'view N duplicates/alternates/...' menu items.
+  const openRelatedFiles = async (
+    fileId: number,
+    status: FileRelationshipStatus,
+  ) => {
+    const description = RELATIONSHIP_STATUS_DESCRIPTIONS[status];
+    try {
+      const response = await client.getFileRelationships({ file_id: fileId });
+      const relationships = Object.values(response.file_relationships)[0];
+      const hashes = relationships?.[status] ?? [];
+      if (hashes.length === 0) {
+        addToast(`This file has no ${description}.`, "info");
+        return;
+      }
+      const files = await client.getFileIdsByHashes(hashes);
+      const fileIds = files.metadata.map((file) => file.file_id);
+      const newPageKey = Math.random().toString(36).substring(2);
+      addVirtualPage(newPageKey, {
+        name: `${description} (${fileIds.length})`,
+        fileIds,
+      });
+      setPage(newPageKey, "virtual");
+    } catch (e) {
+      addToast(`Error loading ${description}: ${e}`, "error");
+    }
   };
 
   useShortcut(
@@ -1171,6 +1226,18 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
             },
           },
           {
+            id: "view-related",
+            label: "View this file's relationships",
+            icon: <LinkIcon />,
+            items: RELATIONSHIP_VIEW_ITEMS.map(({ id, status }) => ({
+              id,
+              label: `View ${RELATIONSHIP_STATUS_DESCRIPTIONS[status]}`,
+              onClick: () => {
+                void openRelatedFiles(fileId, status);
+              },
+            })),
+          },
+          {
             id: "set-relationship",
             label: "Set Relationship",
             icon: <LinkIcon />,
@@ -1183,7 +1250,29 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
                   markActiveFileAsBetter();
                 },
               },
+              {
+                id: "relationship-same-quality",
+                label: "Set all selected as same quality duplicates",
+                onClick: () => {
+                  markActiveFileAsSameQuality();
+                },
+              },
+              {
+                id: "relationship-alternates",
+                label: "Set all selected as alternates",
+                onClick: () => {
+                  markSelectedFilesAsAlternates();
+                },
+              },
             ],
+          },
+          {
+            id: "set-king",
+            label: "Set this file as the best quality of its group",
+            icon: <LinkIcon />,
+            onClick: () => {
+              markActiveFileAsKing();
+            },
           },
         ],
       },

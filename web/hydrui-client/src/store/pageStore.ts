@@ -96,6 +96,9 @@ interface PageState extends PersistedState {
     ) => void;
     setActiveFileId: (pageKey: string, fileId: number | null) => void;
     markActiveFileAsBetter: () => Promise<void>;
+    markActiveFileAsSameQuality: () => Promise<void>;
+    markSelectedFilesAsAlternates: () => Promise<void>;
+    markActiveFileAsKing: () => Promise<void>;
     archiveFiles: (fileIds: number[]) => Promise<void>;
     unarchiveFiles: (fileIds: number[]) => Promise<void>;
     deleteFiles: (fileIds: number[]) => Promise<void>;
@@ -203,6 +206,89 @@ export const usePageStore = create<PageState>()(
           }
           return loadedFiles[index];
         }
+      };
+
+      // Set the focused file as better/same quality than every other selected
+      // file. This mirrors Hydrus's 'set this file as ...' relationship actions,
+      // which pair the focused file against each of the others.
+      const setFocusedRelationship = async (relationship: FileRelationship) => {
+        const activePageKey = get().activePageKey;
+        if (!activePageKey) return;
+
+        const activeFileId = get().activeFileByPage[activePageKey];
+        if (activeFileId == null) return;
+
+        const selectedFileIds = get().selectedFilesByPage[activePageKey] ?? [];
+        const activeFileHash = (await getRealizedFile(activeFileId))?.hash;
+        if (!activeFileHash) return;
+
+        const relationships: FileRelationshipPair[] = [];
+
+        for (const selectedFileId of selectedFileIds) {
+          if (selectedFileId === activeFileId) continue;
+
+          const selectedFileHash = (await getRealizedFile(selectedFileId))
+            ?.hash;
+          if (!selectedFileHash || selectedFileHash === activeFileHash)
+            continue;
+
+          relationships.push({
+            hash_a: activeFileHash,
+            hash_b: selectedFileHash,
+            relationship,
+            do_default_content_merge: true,
+          });
+        }
+
+        if (relationships.length === 0) return;
+
+        await client.setFileRelationships({ relationships });
+        await get().actions.refreshFileMetadata([
+          ...new Set([activeFileId, ...selectedFileIds]),
+        ]);
+      };
+
+      // Set every selected pair to the same relationship. Hydrus uses this
+      // all-pairs form for alternates (and potential/false-positive actions).
+      const setAllPairsRelationship = async (
+        relationship: FileRelationship,
+      ) => {
+        const activePageKey = get().activePageKey;
+        if (!activePageKey) return;
+
+        const selectedFileIds = get().selectedFilesByPage[activePageKey] ?? [];
+        if (selectedFileIds.length < 2) return;
+
+        const hashes: string[] = [];
+
+        for (const selectedFileId of selectedFileIds) {
+          const hash = (await getRealizedFile(selectedFileId))?.hash;
+          if (hash) hashes.push(hash);
+        }
+
+        const relationships: FileRelationshipPair[] = [];
+
+        for (let i = 0; i < hashes.length; i += 1) {
+          const hashA = hashes[i];
+          if (!hashA) continue;
+
+          for (let j = i + 1; j < hashes.length; j += 1) {
+            const hashB = hashes[j];
+            if (!hashB) continue;
+
+            relationships.push({
+              hash_a: hashA,
+              hash_b: hashB,
+              relationship,
+              do_default_content_merge: true,
+            });
+          }
+        }
+
+        if (relationships.length === 0) return;
+
+        await client.setFileRelationships({ relationships });
+        await get().actions.refreshFileMetadata(selectedFileIds);
       };
 
       const pauseWait = (wakeupRef: { value: () => void }) => {
@@ -1068,29 +1154,26 @@ export const usePageStore = create<PageState>()(
           },
 
           markActiveFileAsBetter: async () => {
+            await setFocusedRelationship(FileRelationship.A_BETTER);
+          },
+
+          markActiveFileAsSameQuality: async () => {
+            await setFocusedRelationship(FileRelationship.SAME_QUALITY);
+          },
+
+          markSelectedFilesAsAlternates: async () => {
+            await setAllPairsRelationship(FileRelationship.ALTERNATES);
+          },
+
+          markActiveFileAsKing: async () => {
             const activePageKey = get().activePageKey;
             if (!activePageKey) return;
+
             const activeFileId = get().activeFileByPage[activePageKey];
-            if (!activeFileId) return;
-            const relationships: FileRelationshipPair[] = [];
-            const activeFileHash = (await getRealizedFile(activeFileId))?.hash;
-            if (!activeFileHash) return;
-            const selectedFileIds = get().selectedFilesByPage[activePageKey];
-            if (!selectedFileIds) return;
-            for (const selectedFileId of selectedFileIds) {
-              const selectedFileHash = (await getRealizedFile(selectedFileId))
-                ?.hash;
-              if (!selectedFileHash) continue;
-              if (selectedFileHash === activeFileHash) continue;
-              relationships.push({
-                hash_a: activeFileHash,
-                hash_b: selectedFileHash,
-                relationship: FileRelationship.A_BETTER,
-                do_default_content_merge: true,
-              });
-            }
-            await client.setFileRelationships({ relationships });
-            await get().actions.refreshFileMetadata(selectedFileIds);
+            if (activeFileId == null) return;
+
+            await client.setKings([activeFileId]);
+            await get().actions.refreshFileMetadata([activeFileId]);
           },
 
           archiveFiles: async (file_ids: number[]) => {

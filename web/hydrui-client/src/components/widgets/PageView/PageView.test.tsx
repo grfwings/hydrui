@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { client } from "@/store/apiStore";
 import { useContextMenuStore } from "@/store/contextMenuStore";
 import { usePageStore } from "@/store/pageStore";
 
@@ -25,6 +26,10 @@ const viewerState = vi.hoisted(() => ({
 const filterState = vi.hoisted(() => ({
   fileIds: [] as number[],
   excludedCount: 0,
+}));
+
+const toastState = vi.hoisted(() => ({
+  addToast: vi.fn(() => "toast"),
 }));
 
 vi.mock("@/store/pageStore", async () => {
@@ -70,8 +75,8 @@ vi.mock("@/store/pageStore", async () => {
     error: null,
     pageType: "hydrui",
     actions: {
-      addVirtualPage: () => {},
-      setPage: () => {},
+      addVirtualPage: vi.fn(),
+      setPage: vi.fn(),
       setSelectedFiles: (pageKey: string, ids: number[]) =>
         set((state) => ({
           selectedFilesByPage: {
@@ -104,7 +109,10 @@ vi.mock("@/store/pageStore", async () => {
             [pageKey]: fileId,
           },
         })),
-      markActiveFileAsBetter: async () => {},
+      markActiveFileAsBetter: vi.fn(async () => {}),
+      markActiveFileAsSameQuality: vi.fn(async () => {}),
+      markSelectedFilesAsAlternates: vi.fn(async () => {}),
+      markActiveFileAsKing: vi.fn(async () => {}),
       addFilesToPage: async () => {},
       removeFilesFromPage: async () => {},
       archiveFiles: async () => {},
@@ -136,7 +144,7 @@ vi.mock("@/store/searchStore", () => ({
 vi.mock("@/store/toastStore", () => ({
   useToastStore: () => ({
     actions: {
-      addToast: () => "toast",
+      addToast: toastState.addToast,
       removeToast: () => {},
       updateToastProgress: () => {},
     },
@@ -1062,5 +1070,199 @@ describe("PageView Archive/Delete filter scope", () => {
 
     await waitFor(() => expect(filterState.fileIds).toEqual([1, 2]));
     expect(filterState.excludedCount).toBe(4);
+  });
+});
+
+describe("PageView relationship menu", () => {
+  beforeEach(() => {
+    resetPageStore();
+    useContextMenuStore.getState().actions.closeMenu();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    act(() => {
+      useContextMenuStore.getState().actions.closeMenu();
+    });
+  });
+
+  function openFileMenu(fileId: number) {
+    const item = getFileItem(fileId);
+    dispatchPointer(item, "pointerdown", { pointerType: "mouse", button: 2 });
+    fireEvent.contextMenu(item, { clientX: 20, clientY: 20 });
+    return useContextMenuStore.getState().items;
+  }
+
+  function getRelationshipsMenu(items: ReturnType<typeof openFileMenu>) {
+    return items.find((item) => item.id === "relationship-menu")?.items ?? [];
+  }
+
+  function getSetRelationshipMenu(items: ReturnType<typeof openFileMenu>) {
+    return getRelationshipsMenu(items).find(
+      (item) => item.id === "set-relationship",
+    );
+  }
+
+  it("offers all relationship actions for a multi-file selection", () => {
+    render(<PageView pageKey="test" />);
+    act(() => {
+      usePageStore.getState().actions.setSelectedFiles("test", [1, 2, 3]);
+    });
+
+    const items = openFileMenu(2);
+    const setRelationship = getSetRelationshipMenu(items);
+
+    expect(setRelationship?.items?.map((item) => item.id)).toEqual([
+      "relationship-better",
+      "relationship-same-quality",
+      "relationship-alternates",
+    ]);
+    expect(
+      getRelationshipsMenu(items).some((item) => item.id === "set-king"),
+    ).toBe(true);
+  });
+
+  it("dispatches the matching action for each relationship menu item", async () => {
+    render(<PageView pageKey="test" />);
+    act(() => {
+      usePageStore.getState().actions.setSelectedFiles("test", [1, 2, 3]);
+    });
+
+    const items = openFileMenu(2);
+    const setRelationship = getSetRelationshipMenu(items);
+
+    for (const id of [
+      "relationship-better",
+      "relationship-same-quality",
+      "relationship-alternates",
+    ]) {
+      const entry = setRelationship?.items?.find((item) => item.id === id);
+      await act(async () => {
+        entry?.onClick?.();
+      });
+    }
+
+    const king = getRelationshipsMenu(items).find(
+      (item) => item.id === "set-king",
+    );
+    await act(async () => {
+      king?.onClick?.();
+    });
+
+    const actions = usePageStore.getState().actions;
+    expect(actions.markActiveFileAsBetter).toHaveBeenCalledTimes(1);
+    expect(actions.markActiveFileAsSameQuality).toHaveBeenCalledTimes(1);
+    expect(actions.markSelectedFilesAsAlternates).toHaveBeenCalledTimes(1);
+    expect(actions.markActiveFileAsKing).toHaveBeenCalledTimes(1);
+  });
+
+  function getViewRelatedItem(
+    items: ReturnType<typeof openFileMenu>,
+    id: string,
+  ) {
+    return getRelationshipsMenu(items)
+      .find((item) => item.id === "view-related")
+      ?.items?.find((item) => item.id === id);
+  }
+
+  it("offers a view item for each relationship type", () => {
+    render(<PageView pageKey="test" />);
+
+    const items = openFileMenu(2);
+    const viewRelated = getRelationshipsMenu(items).find(
+      (item) => item.id === "view-related",
+    );
+
+    expect(viewRelated?.items?.map((item) => item.id)).toEqual([
+      "view-duplicates",
+      "view-alternates",
+      "view-false-positives",
+      "view-potential-duplicates",
+    ]);
+  });
+
+  it("opens the focused file's alternates in a new page", async () => {
+    const getFileRelationships = vi
+      .spyOn(client, "getFileRelationships")
+      .mockResolvedValue({
+        file_relationships: {
+          "hash-2": {
+            is_king: true,
+            king: "hash-2",
+            king_is_on_file_domain: true,
+            king_is_local: true,
+            "3": ["hash-5", "hash-6"],
+          },
+        },
+      });
+    const getFileIdsByHashes = vi
+      .spyOn(client, "getFileIdsByHashes")
+      .mockResolvedValue({
+        version: 1,
+        hydrus_version: 1,
+        services: {},
+        metadata: [
+          { file_id: 5, hash: "hash-5" },
+          { file_id: 6, hash: "hash-6" },
+        ],
+      });
+
+    try {
+      render(<PageView pageKey="test" />);
+      const items = openFileMenu(2);
+      await act(async () => {
+        getViewRelatedItem(items, "view-alternates")?.onClick?.();
+      });
+
+      const actions = usePageStore.getState().actions;
+      await waitFor(() =>
+        expect(actions.addVirtualPage).toHaveBeenCalledWith(
+          expect.any(String),
+          { name: "alternates (2)", fileIds: [5, 6] },
+        ),
+      );
+      expect(getFileRelationships).toHaveBeenCalledWith({ file_id: 2 });
+      expect(getFileIdsByHashes).toHaveBeenCalledWith(["hash-5", "hash-6"]);
+      expect(actions.setPage).toHaveBeenCalledWith(
+        expect.any(String),
+        "virtual",
+      );
+    } finally {
+      getFileRelationships.mockRestore();
+      getFileIdsByHashes.mockRestore();
+    }
+  });
+
+  it("reports when the focused file has none of the chosen relationship", async () => {
+    const getFileRelationships = vi
+      .spyOn(client, "getFileRelationships")
+      .mockResolvedValue({
+        file_relationships: {
+          "hash-2": {
+            is_king: true,
+            king: "hash-2",
+            king_is_on_file_domain: true,
+            king_is_local: true,
+          },
+        },
+      });
+
+    try {
+      render(<PageView pageKey="test" />);
+      const items = openFileMenu(2);
+      await act(async () => {
+        getViewRelatedItem(items, "view-duplicates")?.onClick?.();
+      });
+
+      await waitFor(() =>
+        expect(toastState.addToast).toHaveBeenCalledWith(
+          "This file has no duplicates.",
+          "info",
+        ),
+      );
+      expect(usePageStore.getState().actions.addVirtualPage).not.toBeCalled();
+    } finally {
+      getFileRelationships.mockRestore();
+    }
   });
 });

@@ -1,7 +1,10 @@
 import * as z from "zod/mini";
 
 import { HydrusFileType } from "@/constants/filetypes";
-import { FileRelationship } from "@/constants/relationships";
+import {
+  FileRelationship,
+  FileRelationshipStatus,
+} from "@/constants/relationships";
 import { SortFilesBy } from "@/constants/sort";
 
 import { ServiceType } from "../constants/services";
@@ -367,6 +370,12 @@ export const GetFileRelationshipsResponseSchema = z.looseObject({
         z.boolean(),
         unknownValue("file_relationships.king_is_local", true),
       ),
+      [FileRelationshipStatus.POTENTIAL_DUPLICATES]: z.optional(
+        z.array(z.string()),
+      ),
+      [FileRelationshipStatus.FALSE_POSITIVES]: z.optional(z.array(z.string())),
+      [FileRelationshipStatus.ALTERNATES]: z.optional(z.array(z.string())),
+      [FileRelationshipStatus.DUPLICATES]: z.optional(z.array(z.string())),
     }),
   ),
 });

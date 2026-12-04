@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FileRelationship } from "@/constants/relationships";
 import { SortFilesBy } from "@/constants/sort";
 
 import { client } from "./apiStore";
@@ -37,8 +38,134 @@ function resetPageStore() {
     virtualPages: {},
     virtualPageKeys: [],
     eagerLoadPageKeys: [],
+    selectedFilesByPage: {},
+    activeFileByPage: {},
   });
 }
+
+function prepareRelationshipSelection(selected: number[], active: number) {
+  usePageStore.setState({
+    activePageKey: "page-1",
+    pageType: "hydrus",
+    fileIds: selected,
+    fileIdToIndex: new Map(selected.map((fileId, index) => [fileId, index])),
+    loadedFiles: selected.map((fileId) => ({
+      file_id: fileId,
+      hash: `hash-${fileId}`,
+    })),
+    selectedFilesByPage: { "page-1": selected },
+    activeFileByPage: { "page-1": active },
+  });
+
+  return vi
+    .spyOn(usePageStore.getState().actions, "refreshFileMetadata")
+    .mockResolvedValue(undefined);
+}
+
+describe("pageStore relationship actions", () => {
+  beforeEach(() => {
+    resetPageStore();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("sets the focused file as better than every other selected file", async () => {
+    const setFileRelationships = vi
+      .spyOn(client, "setFileRelationships")
+      .mockResolvedValue(undefined);
+    const refresh = prepareRelationshipSelection([1, 2, 3], 1);
+
+    await usePageStore.getState().actions.markActiveFileAsBetter();
+
+    expect(setFileRelationships).toHaveBeenCalledWith({
+      relationships: [
+        {
+          hash_a: "hash-1",
+          hash_b: "hash-2",
+          relationship: FileRelationship.A_BETTER,
+          do_default_content_merge: true,
+        },
+        {
+          hash_a: "hash-1",
+          hash_b: "hash-3",
+          relationship: FileRelationship.A_BETTER,
+          do_default_content_merge: true,
+        },
+      ],
+    });
+    expect(refresh).toHaveBeenCalledWith([1, 2, 3]);
+  });
+
+  it("sets the focused file as the same quality as every other selected file", async () => {
+    const setFileRelationships = vi
+      .spyOn(client, "setFileRelationships")
+      .mockResolvedValue(undefined);
+    prepareRelationshipSelection([1, 2, 3], 2);
+
+    await usePageStore.getState().actions.markActiveFileAsSameQuality();
+
+    expect(setFileRelationships).toHaveBeenCalledWith({
+      relationships: [
+        {
+          hash_a: "hash-2",
+          hash_b: "hash-1",
+          relationship: FileRelationship.SAME_QUALITY,
+          do_default_content_merge: true,
+        },
+        {
+          hash_a: "hash-2",
+          hash_b: "hash-3",
+          relationship: FileRelationship.SAME_QUALITY,
+          do_default_content_merge: true,
+        },
+      ],
+    });
+  });
+
+  it("sets every selected pair as alternates", async () => {
+    const setFileRelationships = vi
+      .spyOn(client, "setFileRelationships")
+      .mockResolvedValue(undefined);
+    prepareRelationshipSelection([1, 2, 3], 1);
+
+    await usePageStore.getState().actions.markSelectedFilesAsAlternates();
+
+    expect(setFileRelationships).toHaveBeenCalledWith({
+      relationships: [
+        {
+          hash_a: "hash-1",
+          hash_b: "hash-2",
+          relationship: FileRelationship.ALTERNATES,
+          do_default_content_merge: true,
+        },
+        {
+          hash_a: "hash-1",
+          hash_b: "hash-3",
+          relationship: FileRelationship.ALTERNATES,
+          do_default_content_merge: true,
+        },
+        {
+          hash_a: "hash-2",
+          hash_b: "hash-3",
+          relationship: FileRelationship.ALTERNATES,
+          do_default_content_merge: true,
+        },
+      ],
+    });
+  });
+
+  it("sets the focused file as the king of its group", async () => {
+    const setKings = vi.spyOn(client, "setKings").mockResolvedValue(undefined);
+    const refresh = prepareRelationshipSelection([1, 2], 2);
+
+    await usePageStore.getState().actions.markActiveFileAsKing();
+
+    expect(setKings).toHaveBeenCalledWith([2]);
+    expect(refresh).toHaveBeenCalledWith([2]);
+  });
+});
 
 describe("pageStore refreshPage", () => {
   beforeEach(() => {
