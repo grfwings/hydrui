@@ -96,7 +96,6 @@ interface PageState extends PersistedState {
   startupInitialized: boolean;
   activeHydrusPageType: number | null;
   activePageQueueSummary: QueueSummary | null;
-  hydrusApiVersion: number | null;
   // Actions
   actions: {
     initializeStartup: () => Promise<void>;
@@ -839,7 +838,6 @@ export const usePageStore = create<PageState>()(
         startupInitialized: false,
         activeHydrusPageType: null,
         activePageQueueSummary: null,
-        hydrusApiVersion: null,
         alwaysEagerLoadPageKeys: [],
         eagerLoadPageKeys: [],
         eagerLoadSearchTags: null,
@@ -977,7 +975,6 @@ export const usePageStore = create<PageState>()(
                     activePageQueueSummary: summarizePageQueue(
                       pageInfo.page_info,
                     ),
-                    hydrusApiVersion: pageInfo.version,
                   });
                   const fileIds = pageInfo.page_info.media?.hash_ids || [];
                   await updateWithFileIds(fileIds, pageKey, requestId);
@@ -1067,7 +1064,6 @@ export const usePageStore = create<PageState>()(
                 pageName: pageInfo.page_info.name,
                 activeHydrusPageType: pageInfo.page_info.page_type,
                 activePageQueueSummary: nextSummary,
-                hydrusApiVersion: pageInfo.version,
               });
               if (
                 !get().isLoadingFiles &&

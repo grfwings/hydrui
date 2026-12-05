@@ -112,7 +112,6 @@ const DownloadQueueModal: React.FC<DownloadQueueModalProps> = ({
     name: string;
     pageType: number;
     isMediaPage: boolean;
-    apiVersion: number;
   } | null>(null);
   const [deletedStates, setDeletedStates] = useState<
     Map<string, DeletionResolutionState>
@@ -235,7 +234,6 @@ const DownloadQueueModal: React.FC<DownloadQueueModalProps> = ({
           name: response.page_info.name,
           pageType: response.page_info.page_type,
           isMediaPage: response.page_info.is_media_page,
-          apiVersion: response.version,
         });
 
         const currentScope = getQueueScopeKey(
@@ -589,7 +587,6 @@ const DownloadQueueModal: React.FC<DownloadQueueModalProps> = ({
               originPageKey: pageKey,
               originPageType: metaSnapshot.pageType,
               isOriginMediaPage: metaSnapshot.isMediaPage,
-              apiVersion: metaSnapshot.apiVersion,
               clearDeletionRecords,
               retryPageCache: retryPageCacheRef.current,
               onRetryPageSelected: (cache) => {

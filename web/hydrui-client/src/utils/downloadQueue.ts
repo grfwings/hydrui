@@ -15,9 +15,7 @@ import {
   UrlFilesResponse,
 } from "@/api/types";
 import {
-  CLOSE_PAGE_MIN_API_VERSION,
   HYDRUI_RETRY_PAGE_PREFIX,
-  HYDRUI_TEMP_RETRY_PAGE_NAME,
   HydrusPageType,
   ImportSeedStatus,
   getImporterPageTypeLabel,
@@ -132,7 +130,6 @@ export interface QueueApiClient {
     body: ClearFileDeletionRecordRequest,
   ) => Promise<void>;
   newPage: (body: NewPageRequest) => Promise<NewPageResponse>;
-  closePage: (pageKey: string) => Promise<void>;
 }
 
 export interface RetryPageCache {
@@ -146,7 +143,6 @@ export interface RetryQueueItemsOptions {
   originPageKey: string;
   originPageType: number;
   isOriginMediaPage: boolean;
-  apiVersion: number;
   clearDeletionRecords?: boolean;
   additionalTags?: Record<string, string[]>;
   retryPageCache?: RetryPageCache | null;
@@ -881,27 +877,12 @@ function collectPagesByType(root: Page, pageType: number): Page[] {
 async function selectOrCreateRetryPage(
   api: QueueApiClient,
   targetUrls: string[],
-  apiVersion: number,
   cachedPage?: RetryPageCache | null,
   onSelected?: (cache: RetryPageCache) => void,
 ): Promise<{
   pageKey: string | null;
   pageName: string;
-  shouldCloseWhenDone: boolean;
 }> {
-  if (apiVersion >= CLOSE_PAGE_MIN_API_VERSION) {
-    const created = await api.newPage({
-      page_type: HydrusPageType.URL_DOWNLOADER,
-      page_name: HYDRUI_TEMP_RETRY_PAGE_NAME,
-      focus_page: false,
-    });
-    return {
-      pageKey: created.page_key,
-      pageName: created.page_name,
-      shouldCloseWhenDone: true,
-    };
-  }
-
   // Fast path: if this modal session already picked/created a retry tab and none
   // of targetUrls collide with URLs already sent to it, reuse it immediately
   // without re-fetching getPages/getPageInfo.
@@ -912,13 +893,12 @@ async function selectOrCreateRetryPage(
     return {
       pageKey: cachedPage.pageKey,
       pageName: cachedPage.pageName,
-      shouldCloseWhenDone: false,
     };
   }
 
-  // On Hydrus < API v97 (no close_page), reuse an existing "hydrui retries"
-  // downloader tab whenever none of targetUrls already exist on it in a
-  // non-ERROR state (since Hydrus skips duplicate non-ERROR seeds on the same tab).
+  // Reuse an existing "hydrui retries" downloader tab whenever none of targetUrls
+  // already exist on it in a non-ERROR state (since Hydrus skips duplicate
+  // non-ERROR seeds on the same tab).
   const targetUrlSet = new Set(targetUrls);
   const existingRetryNames = new Set<string>();
 
@@ -955,7 +935,6 @@ async function selectOrCreateRetryPage(
           return {
             pageKey: candidate.page_key,
             pageName: candidate.name,
-            shouldCloseWhenDone: false,
           };
         }
       } catch {
@@ -987,7 +966,6 @@ async function selectOrCreateRetryPage(
     return {
       pageKey: created.page_key,
       pageName: created.page_name,
-      shouldCloseWhenDone: false,
     };
   } catch {
     // Fallback for older Hydrus versions without /manage_pages/new_page:
@@ -1000,7 +978,6 @@ async function selectOrCreateRetryPage(
     return {
       pageKey: null,
       pageName: chosenName,
-      shouldCloseWhenDone: false,
     };
   }
 }
@@ -1013,7 +990,6 @@ async function watchRetryPageAndSync(
     targetUrls: string[];
     originPageKey: string;
     isOriginMediaPage: boolean;
-    shouldCloseWhenDone: boolean;
     pollDelayMs: (attempt: number) => number;
     maxPollAttempts: number;
     onComplete?: ((importedHashes: string[]) => void) | undefined;
@@ -1114,14 +1090,6 @@ async function watchRetryPageAndSync(
       });
     } catch {
       // Ignore if origin page does not accept add_files (e.g. closed).
-    }
-  }
-
-  if (options.shouldCloseWhenDone) {
-    try {
-      await api.closePage(pageKey);
-    } catch {
-      // Best-effort cleanup.
     }
   }
 
@@ -1283,7 +1251,6 @@ export async function retryQueueItems(
     const retryTarget = await selectOrCreateRetryPage(
       api,
       freshPageUrls,
-      options.apiVersion,
       options.retryPageCache,
       options.onRetryPageSelected,
     );
@@ -1309,7 +1276,6 @@ export async function retryQueueItems(
       targetUrls: freshPageUrls,
       originPageKey: options.originPageKey,
       isOriginMediaPage: options.isOriginMediaPage,
-      shouldCloseWhenDone: retryTarget.shouldCloseWhenDone,
       pollDelayMs: options.pollDelayMs ?? defaultPollDelay,
       maxPollAttempts: options.maxPollAttempts ?? 18,
       onComplete: options.onBackgroundSyncComplete,
