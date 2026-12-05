@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { PageInfoResponse } from "@/api/types";
-import { HydrusPageType, ImportSeedStatus } from "@/constants/imports";
+import {
+  HYDRUI_RETRY_PAGE_PREFIX,
+  HydrusPageType,
+  ImportSeedStatus,
+} from "@/constants/imports";
 
 import {
   type QueueApiClient,
@@ -75,7 +79,6 @@ function makeMockApi(overrides: Partial<QueueApiClient> = {}): QueueApiClient {
       page_type: HydrusPageType.URL_DOWNLOADER,
       page_name: "hydrui retries",
     }),
-    closePage: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -283,7 +286,6 @@ describe("retryQueueItems", () => {
       originPageKey: "url-page",
       originPageType: HydrusPageType.URL_DOWNLOADER,
       isOriginMediaPage: true,
-      apiVersion: 96,
       pollDelayMs: () => 0,
     });
 
@@ -343,7 +345,6 @@ describe("retryQueueItems", () => {
       originPageKey: "url-page",
       originPageType: HydrusPageType.URL_DOWNLOADER,
       isOriginMediaPage: true,
-      apiVersion: 96,
       clearDeletionRecords: true,
       pollDelayMs: () => 0,
     });
@@ -362,7 +363,7 @@ describe("retryQueueItems", () => {
     expect(api.addUrl).not.toHaveBeenCalled();
   });
 
-  it("clears deletion records and re-queues purged deleted URLs onto a retry page on API v96", async () => {
+  it("clears deletion records and re-queues purged deleted URLs onto a persistent retry page", async () => {
     const api = makeMockApi({
       getFileMetadataByHashes: vi.fn().mockResolvedValue({
         version: 96,
@@ -428,12 +429,15 @@ describe("retryQueueItems", () => {
       },
     });
 
-    const result = await retryQueueItems(api, {
+    // The real HydrusClient still exposes closePage; retries must never use it.
+    const closePage = vi.fn().mockResolvedValue(undefined);
+    const apiWithClosePage = Object.assign(api, { closePage });
+
+    const result = await retryQueueItems(apiWithClosePage, {
       items,
       originPageKey: "origin-page",
       originPageType: HydrusPageType.URL_DOWNLOADER,
       isOriginMediaPage: true,
-      apiVersion: 96,
       clearDeletionRecords: true,
       pollDelayMs: () => 0,
       maxPollAttempts: 2,
@@ -441,12 +445,13 @@ describe("retryQueueItems", () => {
 
     expect(result.clearedDeletionCount).toBe(1);
     expect(result.queuedOnRetryPageCount).toBe(1);
+    expect(result.retryPageName).toBe(HYDRUI_RETRY_PAGE_PREFIX);
     expect(api.clearFileDeletionRecord).toHaveBeenCalledWith({
       hashes: ["hash-purged"],
     });
     expect(api.newPage).toHaveBeenCalledWith({
       page_type: HydrusPageType.URL_DOWNLOADER,
-      page_name: "hydrui retries",
+      page_name: HYDRUI_RETRY_PAGE_PREFIX,
       focus_page: false,
     });
     expect(api.addUrl).toHaveBeenCalledWith({
@@ -461,85 +466,7 @@ describe("retryQueueItems", () => {
       page_key: "origin-page",
       hashes: ["hash-purged"],
     });
-    expect(api.closePage).not.toHaveBeenCalled();
-  });
-
-  it("closes ephemeral retry pages automatically on Hydrus API v97+", async () => {
-    const api = makeMockApi({
-      newPage: vi.fn().mockResolvedValue({
-        version: 97,
-        hydrus_version: 693,
-        page_key: "temp-retry-key",
-        page_type: HydrusPageType.URL_DOWNLOADER,
-        page_name: "hydrui retry (temp)",
-      }),
-      getPageInfo: vi.fn().mockResolvedValue({
-        version: 97,
-        hydrus_version: 693,
-        page_info: {
-          name: "hydrui retry (temp)",
-          page_key: "temp-retry-key",
-          page_state: 0,
-          page_type: HydrusPageType.URL_DOWNLOADER,
-          is_media_page: true,
-          management: {
-            urls_import: {
-              imports: {
-                total_processed: 1,
-                total_to_process: 1,
-                import_items: [
-                  {
-                    import_data: "https://example.com/403.png",
-                    status: ImportSeedStatus.SUCCESSFUL_AND_NEW,
-                    hash: "hash-imported",
-                  },
-                ],
-              },
-            },
-          },
-        },
-      }),
-    });
-
-    const { items } = extractQueueData({
-      name: "urls",
-      page_key: "origin-page",
-      page_state: 0,
-      page_type: HydrusPageType.URL_DOWNLOADER,
-      is_media_page: true,
-      management: {
-        urls_import: {
-          imports: {
-            total_processed: 1,
-            total_to_process: 1,
-            import_items: [
-              {
-                import_data: "https://example.com/403.png",
-                status: ImportSeedStatus.VETOED,
-                note: "403",
-              },
-            ],
-          },
-        },
-      },
-    });
-
-    const result = await retryQueueItems(api, {
-      items,
-      originPageKey: "origin-page",
-      originPageType: HydrusPageType.URL_DOWNLOADER,
-      isOriginMediaPage: true,
-      apiVersion: 97,
-      pollDelayMs: () => 0,
-      maxPollAttempts: 2,
-    });
-
-    await result.backgroundSync;
-    expect(api.addFiles).toHaveBeenCalledWith({
-      page_key: "origin-page",
-      hashes: ["hash-imported"],
-    });
-    expect(api.closePage).toHaveBeenCalledWith("temp-retry-key");
+    expect(closePage).not.toHaveBeenCalled();
   });
 });
 
