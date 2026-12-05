@@ -431,13 +431,16 @@ function PageViewSettings() {
     thumbnailSize,
     useVirtualViewport,
     eagerLoadThreshold,
+    eagerLoadUpToThreshold,
+    rememberResumedPages,
     actions: {
       setThumbnailSize: setThumbnailSizeState,
       setVirtualViewport,
       setEagerLoadThreshold: setEagerLoadThresholdState,
+      setEagerLoadUpToThreshold,
+      setRememberResumedPages,
     },
   } = usePreferencesStore();
-
   const [thumbnailSizeInput, setThumbnailSizeInput] = useState(thumbnailSize);
 
   const setThumbnailSize = (size: number) => {
@@ -496,9 +499,10 @@ function PageViewSettings() {
       <fieldset className="settings-form">
         <legend>Processing</legend>
         <div className="settings-row">
-          <label>Eager Load Threshold</label>
+          <label htmlFor="eager-load-threshold">Eager Load Threshold</label>
           <input
             className="settings-text-input"
+            id="eager-load-threshold"
             name="eager-load-threshold"
             type="text"
             value={eagerLoadThresholdInput}
@@ -508,15 +512,131 @@ function PageViewSettings() {
             onBlur={() => setEagerLoadThreshold(eagerLoadThresholdInput)}
           ></input>
         </div>
-        <div>
-          <p>
-            Hydrui eagerly loads metadata for up to {eagerLoadThreshold} files
-            on a page, then pauses and loads the rest on demand. Resuming a page
-            loads all of it, and Hydrui remembers that for next time.
-          </p>
-        </div>
+        <p>
+          Hydrui eagerly loads all metadata for pages with up to{" "}
+          {eagerLoadThreshold} files. By default, it will only load metadata for
+          larger pages strictly on-demand. If you would rather Hydrui load
+          metadata for the first {eagerLoadThreshold} files on larger pages,
+          enable the option below.
+        </p>
+        <label>
+          <input
+            type="checkbox"
+            checked={eagerLoadUpToThreshold}
+            onChange={(e) => setEagerLoadUpToThreshold(e.currentTarget.checked)}
+          />{" "}
+          Preload metadata up to the threshold on larger pages
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={rememberResumedPages}
+            onChange={(e) => setRememberResumedPages(e.currentTarget.checked)}
+          />{" "}
+          Automatically remember larger pages when I resume loading
+        </label>
       </fieldset>
+      <EagerLoadPagesSettings />
     </>
+  );
+}
+
+function EagerLoadPagesSettings(): React.JSX.Element {
+  const pages = usePageStore((state) => state.pages);
+  const virtualPages = usePageStore((state) => state.virtualPages);
+  const alwaysEagerLoadPageKeys = usePageStore(
+    (state) => state.alwaysEagerLoadPageKeys,
+  );
+  const eagerLoadPageKeys = usePageStore((state) => state.eagerLoadPageKeys);
+  const eagerLoadSearchTags = usePageStore(
+    (state) => state.eagerLoadSearchTags,
+  );
+  const { addEagerLoadPageKey, removeEagerLoadPageKey } = usePageStore(
+    (state) => state.actions,
+  );
+  const [selectedKey, setSelectedKey] = useState("");
+  const manualKeys = new Set(alwaysEagerLoadPageKeys);
+  const savedKeys = [...new Set([...manualKeys, ...eagerLoadPageKeys])];
+  const pageOptions = [
+    ...flattenHydrusPages(pages),
+    ...Object.entries(virtualPages).map(([key, page]) => ({
+      key,
+      label: page.name,
+    })),
+    { key: SEARCH_PAGE_KEY, label: "Search (all queries)" },
+  ];
+  const pageNames = new Map(pageOptions.map(({ key, label }) => [key, label]));
+  const availablePages = pageOptions.filter(({ key }) => !manualKeys.has(key));
+  const canAdd = availablePages.some(({ key }) => key === selectedKey);
+
+  return (
+    <fieldset className="settings-form">
+      <legend>Eager Load Pages</legend>
+      <p>
+        Pages added here will load all metadata entirely regardless of
+        threshold.
+      </p>
+      {savedKeys.length === 0 ? (
+        <div className="settings-list settings-eager-load-list">
+          <p className="settings-list-row">No pages saved.</p>
+        </div>
+      ) : (
+        <ul className="settings-list settings-eager-load-list" role="list">
+          {savedKeys.map((key) => {
+            let label = pageNames.get(key) ?? key;
+            if (
+              key === SEARCH_PAGE_KEY &&
+              !manualKeys.has(key) &&
+              eagerLoadSearchTags !== null
+            ) {
+              const query = eagerLoadSearchTags.join(", ") || "all files";
+              label = `Search (${query})`;
+            }
+
+            return (
+              <li className="settings-list-row" key={key}>
+                <span className="settings-eager-load-page-name">{label}</span>
+                <button
+                  type="button"
+                  className="settings-list-remove-button"
+                  aria-label={`Remove ${label}`}
+                  title={`Remove ${label}`}
+                  onClick={() => removeEagerLoadPageKey(key)}
+                >
+                  <MinusIcon aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="settings-row settings-eager-load-picker">
+        <label htmlFor="eager-load-page">Page to add</label>
+        <select
+          id="eager-load-page"
+          className="settings-select-input"
+          value={canAdd ? selectedKey : ""}
+          onChange={(e) => setSelectedKey(e.currentTarget.value)}
+        >
+          <option value="">Select a page</option>
+          {availablePages.map(({ key, label }) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <PushButton
+          variant="secondary"
+          disabled={!canAdd}
+          onClick={() => {
+            addEagerLoadPageKey(selectedKey);
+            setSelectedKey("");
+          }}
+        >
+          Add
+        </PushButton>
+      </div>
+    </fieldset>
   );
 }
 

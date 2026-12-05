@@ -314,6 +314,22 @@
   max-width: 320px;
 }
 
+.settings-list.settings-eager-load-list {
+  height: auto;
+  min-height: 100px;
+  max-height: 200px;
+  list-style: none;
+  margin: 0;
+}
+
+.settings-eager-load-page-name {
+  overflow-wrap: anywhere;
+}
+
+.settings-eager-load-picker {
+  flex-wrap: wrap;
+}
+
 .settings-transcription-language-input {
   display: flex;
   flex-direction: column;
@@ -405,7 +421,7 @@
   display: flex;
 }
 
-.settings-model-rows {
+.settings-list {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -417,7 +433,7 @@
   overflow-y: auto;
 }
 
-.settings-model-row {
+.settings-list-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -430,7 +446,7 @@
   gap: 0.5rem;
 }
 
-.settings-model-row:hover {
+.settings-list-row:hover {
   background-color: var(--color-gray-700);
 }
 
@@ -468,7 +484,8 @@
   color: var(--color-green-400);
 }
 
-.settings-model-row-remove-button {
+.settings-list-remove-button {
+  flex-shrink: 0;
   padding: 0.25rem;
   color: var(--color-gray-400);
   background: transparent;
@@ -478,7 +495,8 @@
   height: 1.5rem;
 }
 
-.settings-model-row-remove-button:hover {
+.settings-list-remove-button:hover,
+.settings-list-remove-button:focus-visible {
   color: var(--color-red-400);
 }
 

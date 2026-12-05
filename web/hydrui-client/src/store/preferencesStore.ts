@@ -53,6 +53,8 @@ interface PreferencesState {
   useVirtualViewport: boolean;
   allowTokenPassing: boolean;
   eagerLoadThreshold: number;
+  eagerLoadUpToThreshold: boolean;
+  rememberResumedPages: boolean;
   startupTabMode: StartupTabMode;
   startupPageKey: string;
   startupSearchMode: StartupSearchMode;
@@ -71,6 +73,8 @@ interface PreferencesState {
     setVirtualViewport: (enabled: boolean) => void;
     setAllowTokenPassing: (enabled: boolean) => void;
     setEagerLoadThreshold: (eagerLoadThreshold: number) => void;
+    setEagerLoadUpToThreshold: (enabled: boolean) => void;
+    setRememberResumedPages: (enabled: boolean) => void;
     setStartupTabMode: (mode: StartupTabMode) => void;
     setStartupPageKey: (pageKey: string) => void;
     setStartupSearchMode: (mode: StartupSearchMode) => void;
@@ -124,8 +128,10 @@ export const usePreferencesStore = create<PreferencesState>()(
       // Allow passing tokens to external client-side apps
       allowTokenPassing: false,
 
-      // Maximum number of files in a page before eagerly loading metadata is disabled
+      // Number of files on a page to eagerly load metadata for before pausing
       eagerLoadThreshold: 20000,
+      eagerLoadUpToThreshold: false,
+      rememberResumedPages: false,
 
       // Restore the previous tab and search query without searching on startup.
       startupTabMode: "last" as StartupTabMode,
@@ -263,6 +269,14 @@ export const usePreferencesStore = create<PreferencesState>()(
           });
         },
 
+        setEagerLoadUpToThreshold: (enabled) => {
+          set({ eagerLoadUpToThreshold: enabled });
+        },
+
+        setRememberResumedPages: (enabled) => {
+          set({ rememberResumedPages: enabled });
+        },
+
         setStartupTabMode: (startupTabMode: StartupTabMode) => {
           set({ startupTabMode });
         },
@@ -392,6 +406,8 @@ export const usePreferencesStore = create<PreferencesState>()(
         useVirtualViewport: state.useVirtualViewport,
         allowTokenPassing: state.allowTokenPassing,
         eagerLoadThreshold: state.eagerLoadThreshold,
+        eagerLoadUpToThreshold: state.eagerLoadUpToThreshold,
+        rememberResumedPages: state.rememberResumedPages,
         startupTabMode: state.startupTabMode,
         startupPageKey: state.startupPageKey,
         startupSearchMode: state.startupSearchMode,

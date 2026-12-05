@@ -8,6 +8,9 @@ import { SEARCH_PAGE_KEY, usePageStore } from "./pageStore";
 import { usePreferencesStore } from "./preferencesStore";
 import { useSearchStore } from "./searchStore";
 
+const FILE_COUNT = 700;
+const THRESHOLD = 300;
+
 function metadataResponse(fileIds: number[]) {
   return {
     version: 1,
@@ -37,7 +40,9 @@ function resetPageStore() {
     pageType: "search",
     virtualPages: {},
     virtualPageKeys: [],
+    alwaysEagerLoadPageKeys: [],
     eagerLoadPageKeys: [],
+    eagerLoadSearchTags: null,
     selectedFilesByPage: {},
     activeFileByPage: {},
   });
@@ -61,6 +66,483 @@ function prepareRelationshipSelection(selected: number[], active: number) {
     .spyOn(usePageStore.getState().actions, "refreshFileMetadata")
     .mockResolvedValue(undefined);
 }
+
+function pageInfoResponse(pageKey: string, fileIds: number[]) {
+  return {
+    version: 1,
+    hydrus_version: 1,
+    page_info: {
+      name: "Inbox",
+      page_key: pageKey,
+      page_state: 0,
+      page_type: 0,
+      is_media_page: true,
+      media: { num_files: fileIds.length, hash_ids: fileIds },
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function startSearchLoad() {
+  usePageStore.setState({ activePageKey: SEARCH_PAGE_KEY, pageType: "search" });
+  return usePageStore
+    .getState()
+    .actions.updatePageContents(SEARCH_PAGE_KEY, "search");
+}
+
+function expectDenseState() {
+  const state = usePageStore.getState();
+  expect(Array.from(state.loadedFiles).every(Boolean)).toBe(true);
+  expect(state.loadedFiles).toHaveLength(state.loadedFileCount);
+  expect(state.fileIds).toHaveLength(state.loadedFileCount);
+  expect(state.totalFileCount).toBe(state.loadedFileCount);
+}
+
+describe("pageStore metadata loading and refresh", () => {
+  beforeEach(() => {
+    resetPageStore();
+    usePreferencesStore.setState({
+      eagerLoadThreshold: THRESHOLD,
+      eagerLoadUpToThreshold: true,
+      rememberResumedPages: false,
+    });
+    useSearchStore.setState({
+      searchTags: ["inbox"],
+      searchedTags: ["inbox"],
+      searchSort: SortFilesBy.IMPORT_TIME,
+      searchAscending: false,
+      searchResults: Array.from({ length: FILE_COUNT }, (_, i) => i + 1),
+      searchStatus: "loaded",
+      searchError: null,
+      autoSearch: false,
+      cancelSearch: null,
+      serial: 0,
+    });
+    vi.spyOn(client, "getFileMetadata").mockImplementation(async (fileIds) =>
+      metadataResponse(fileIds),
+    );
+    vi.spyOn(client, "getPages").mockResolvedValue({
+      version: 1,
+      hydrus_version: 1,
+      pages: { name: "Root", page_key: "root", pages: [] },
+    });
+  });
+
+  afterEach(() => {
+    usePageStore.getState().actions.cancelCurrentPageLoad();
+    vi.restoreAllMocks();
+  });
+
+  it("refreshes search pages by rerunning active queries, condensing paused loads, and preserving manual files when tags are empty", async () => {
+    const initialLoad = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    await usePageStore
+      .getState()
+      .metadataLoadController!.demandFetchMetadata([FILE_COUNT]);
+    expect(usePageStore.getState().loadedFiles[THRESHOLD]).toBeUndefined();
+
+    const searchDeferred = deferred<{
+      version: number;
+      hydrus_version: number;
+      file_ids: number[];
+    }>();
+    const searchFiles = vi
+      .spyOn(client, "searchFiles")
+      .mockReturnValue(searchDeferred.promise);
+
+    const refreshPromise = usePageStore
+      .getState()
+      .actions.refreshPage(SEARCH_PAGE_KEY, "search");
+    await initialLoad;
+
+    const mid = usePageStore.getState();
+    expect(mid.isLoadingPaused).toBe(false);
+    expect(mid.isLoadingFiles).toBe(false);
+    expect(mid.metadataLoadController).toBeNull();
+    expectDenseState();
+
+    searchDeferred.resolve({
+      version: 1,
+      hydrus_version: 1,
+      file_ids: [9, 10],
+    });
+    await refreshPromise;
+    expect(searchFiles).toHaveBeenCalledTimes(1);
+    expect(usePageStore.getState().fileIds).toEqual([9, 10]);
+    expect(usePageStore.getState().loadedFileCount).toBe(2);
+    expect(usePageStore.getState().isLoadingFiles).toBe(false);
+
+    // No active query (searchedTags === null) preserves manually added files even if searchTags has unsubmitted input.
+    searchFiles.mockClear();
+    usePageStore.setState({ activePageKey: null, fileIds: [] });
+    useSearchStore.setState({
+      searchTags: ["unsubmitted"],
+      searchedTags: null,
+      searchResults: [42, 43],
+    });
+    usePageStore.setState({
+      activePageKey: SEARCH_PAGE_KEY,
+      pageType: "search",
+    });
+    await usePageStore
+      .getState()
+      .actions.refreshPage(SEARCH_PAGE_KEY, "search");
+    expect(searchFiles).not.toHaveBeenCalled();
+    expect(usePageStore.getState().fileIds).toEqual([42, 43]);
+  });
+
+  it("condenses paused Hydrus pages and shows loading state across updatePageContents and refreshPage", async () => {
+    const allIds = Array.from({ length: FILE_COUNT }, (_, i) => i + 1);
+    const updateInfoDeferred = deferred<ReturnType<typeof pageInfoResponse>>();
+    const getPageInfo = vi
+      .spyOn(client, "getPageInfo")
+      .mockResolvedValueOnce(pageInfoResponse("page-1", allIds))
+      .mockReturnValueOnce(updateInfoDeferred.promise)
+      .mockResolvedValue(pageInfoResponse("page-1", [1, 2]));
+    const refreshDeferred = deferred<void>();
+    const refreshPage = vi
+      .spyOn(client, "refreshPage")
+      .mockReturnValue(refreshDeferred.promise);
+
+    usePageStore.setState({ activePageKey: "page-1", pageType: "hydrus" });
+    const initialLoad = usePageStore
+      .getState()
+      .actions.updatePageContents("page-1", "hydrus");
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    await usePageStore
+      .getState()
+      .metadataLoadController!.demandFetchMetadata([FILE_COUNT]);
+    usePageStore.getState().actions.setSelectedFiles("page-1", [1, FILE_COUNT]);
+
+    // Direct updatePageContents condenses sparse slots and marks loading/awake while getPageInfo is pending.
+    const directUpdate = usePageStore
+      .getState()
+      .actions.updatePageContents("page-1", "hydrus");
+    await initialLoad;
+    expect(usePageStore.getState().isLoadingFiles).toBe(true);
+    expect(usePageStore.getState().isLoadingPaused).toBe(false);
+    expect(usePageStore.getState().isLoadingAwake).toBe(true);
+    expect(usePageStore.getState().loadedFileCount).toBeGreaterThan(THRESHOLD);
+    expectDenseState();
+
+    updateInfoDeferred.resolve(pageInfoResponse("page-1", allIds));
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    await usePageStore
+      .getState()
+      .metadataLoadController!.demandFetchMetadata([FILE_COUNT]);
+
+    const refreshPromise = usePageStore
+      .getState()
+      .actions.refreshPage("page-1", "hydrus");
+    await directUpdate;
+    expect(usePageStore.getState().isLoadingPaused).toBe(false);
+    expect(usePageStore.getState().isLoadingAwake).toBe(true);
+    expect(usePageStore.getState().loadedFileCount).toBeGreaterThan(THRESHOLD);
+    expect(usePageStore.getState().selectedFilesByPage["page-1"]).toEqual([
+      1,
+      FILE_COUNT,
+    ]);
+    expectDenseState();
+
+    refreshDeferred.resolve();
+    await refreshPromise;
+    expect(refreshPage).toHaveBeenCalledWith("page-1");
+    expect(getPageInfo).toHaveBeenCalledTimes(4);
+    expect(usePageStore.getState().fileIds).toEqual([1, 2]);
+    expect(usePageStore.getState().isLoadingFiles).toBe(false);
+  });
+
+  it("loads oversized pages on demand unless preloading or a saved page applies", async () => {
+    usePreferencesStore.setState({ eagerLoadUpToThreshold: false });
+
+    const onDemandLoad = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    expect(client.getFileMetadata).not.toHaveBeenCalled();
+
+    const { actions } = usePageStore.getState();
+    actions.setIsLoadingPaused(false);
+    await onDemandLoad;
+    expect(usePageStore.getState().loadedFileCount).toBe(FILE_COUNT);
+    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([]);
+
+    actions.addEagerLoadPageKey(SEARCH_PAGE_KEY);
+    usePreferencesStore.setState({ rememberResumedPages: true });
+    const savedLoad = startSearchLoad();
+    expect(usePageStore.getState().isLoadingPaused).toBe(false);
+    actions.setIsLoadingPaused(true);
+    expect(usePageStore.getState().alwaysEagerLoadPageKeys).toEqual([
+      SEARCH_PAGE_KEY,
+    ]);
+    actions.setIsLoadingPaused(false);
+    await savedLoad;
+    expect(usePageStore.getState().loadedFileCount).toBe(FILE_COUNT);
+
+    actions.removeEagerLoadPageKey(SEARCH_PAGE_KEY);
+    const loadAfterRemoval = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    expect(usePageStore.getState().loadedFileCount).toBe(0);
+    actions.cancelCurrentPageLoad();
+    await loadAfterRemoval;
+
+    usePreferencesStore.setState({ eagerLoadThreshold: FILE_COUNT });
+    await startSearchLoad();
+    expect(usePageStore.getState().loadedFileCount).toBe(FILE_COUNT);
+  });
+
+  it("pauses at non-chunk-aligned and zero thresholds while serving demandFetchMetadata", async () => {
+    const loadPromise = startSearchLoad();
+    await vi.waitFor(() => {
+      expect(usePageStore.getState().isLoadingPaused).toBe(true);
+      expect(usePageStore.getState().isLoadingAwake).toBe(false);
+    });
+    expect(usePageStore.getState().loadedFileCount).toBe(THRESHOLD);
+    usePageStore.getState().actions.cancelCurrentPageLoad();
+    await loadPromise;
+
+    vi.mocked(client.getFileMetadata).mockClear();
+    usePreferencesStore.setState({ eagerLoadThreshold: 0 });
+    const zeroLoad = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    expect(usePageStore.getState().loadedFileCount).toBe(0);
+    expect(client.getFileMetadata).not.toHaveBeenCalled();
+
+    const [demanded] = await usePageStore
+      .getState()
+      .metadataLoadController!.demandFetchMetadata([1]);
+    expect(demanded?.file_id).toBe(1);
+    expect(usePageStore.getState().isLoadingPaused).toBe(true);
+    usePageStore.getState().actions.cancelCurrentPageLoad();
+    await zeroLoad;
+  });
+
+  it("resolves demandFetchMetadata accurately after mid-load edits and omitted-ID compaction", async () => {
+    const pausedLoad = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+
+    usePageStore.getState().actions.updateFileNotes(1, { note: "edited" }, []);
+    const [edited, onDemand] = await usePageStore
+      .getState()
+      .metadataLoadController!.demandFetchMetadata([1, THRESHOLD + 1]);
+    expect(edited?.notes).toEqual({ note: "edited" });
+    expect(onDemand?.file_id).toBe(THRESHOLD + 1);
+    expect(usePageStore.getState().loadedFiles[THRESHOLD]?.file_id).toBe(
+      THRESHOLD + 1,
+    );
+    usePageStore.getState().actions.cancelCurrentPageLoad();
+    await pausedLoad;
+
+    // Final-chunk omitted ID triggers condenseLoadedFiles before waitForChunks wakes.
+    usePageStore.setState({ activePageKey: null });
+    usePreferencesStore.setState({ eagerLoadThreshold: 0 });
+    useSearchStore.setState({ searchResults: [1, 2, 3] });
+    vi.spyOn(client, "getFileMetadata").mockResolvedValueOnce(
+      metadataResponse([2, 3]),
+    );
+    const shortLoad = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+
+    const controller = usePageStore.getState().metadataLoadController!;
+    const missingDemand = controller.demandFetchMetadata([1]);
+    const [file2] = await controller.demandFetchMetadata([2]);
+    await expect(missingDemand).rejects.toThrow("unexpectedly unrealized: 1");
+    await shortLoad;
+    expect(file2?.file_id).toBe(2);
+    expect(usePageStore.getState().fileIds).toEqual([2, 3]);
+    expect(usePageStore.getState().isLoadingPaused).toBe(false);
+  });
+
+  it("binds search exemptions to displayed results, snapshots pause eligibility, and prunes keys on pause, delete, and cap", async () => {
+    usePreferencesStore.setState({ rememberResumedPages: true });
+    const loadPromise = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    // With autoSearch off, editing searchTags before resuming still binds the exemption to displayed results ("inbox").
+    useSearchStore.getState().actions.setSearchTags(["rating:safe"]);
+    usePageStore.getState().actions.setIsLoadingPaused(false);
+    await loadPromise;
+    expect(usePageStore.getState().loadedFileCount).toBe(FILE_COUNT);
+    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([
+      SEARCH_PAGE_KEY,
+    ]);
+    expect(usePageStore.getState().eagerLoadSearchTags).toEqual(["inbox"]);
+
+    // Reloading "inbox" stays remembered even if searchTags or remembered keys change mid-load.
+    let resolveChunk1!: (value: ReturnType<typeof metadataResponse>) => void;
+    vi.spyOn(client, "getFileMetadata").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveChunk1 = resolve;
+        }),
+    );
+    const rememberedLoad = startSearchLoad();
+    useSearchStore.getState().actions.setSearchTags(["another:tag"]);
+    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([
+      SEARCH_PAGE_KEY,
+    ]);
+    usePageStore.getState().actions.removeEagerLoadPageKey(SEARCH_PAGE_KEY);
+    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([]);
+    expect(usePageStore.getState().eagerLoadSearchTags).toBeNull();
+    resolveChunk1(
+      metadataResponse(Array.from({ length: 256 }, (_, i) => i + 1)),
+    );
+    await rememberedLoad;
+    expect(usePageStore.getState().loadedFileCount).toBe(FILE_COUNT);
+
+    // Running the new query ("another:tag") prunes the old "inbox" exemption and pauses at threshold.
+    usePageStore.setState({
+      eagerLoadPageKeys: [SEARCH_PAGE_KEY],
+      eagerLoadSearchTags: ["inbox"],
+    });
+    vi.spyOn(client, "searchFiles").mockResolvedValueOnce({
+      version: 1,
+      hydrus_version: 1,
+      file_ids: Array.from({ length: FILE_COUNT }, (_, i) => i + 1),
+    });
+    await useSearchStore.getState().actions.performSearch();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([]);
+    expect(usePageStore.getState().eagerLoadSearchTags).toBeNull();
+
+    // Resuming and re-pausing search updates eagerLoadSearchTags, and 50-key eviction clears it.
+    usePageStore.getState().actions.setIsLoadingPaused(false);
+    expect(usePageStore.getState().eagerLoadSearchTags).toEqual([
+      "another:tag",
+    ]);
+    usePageStore.getState().actions.setIsLoadingPaused(true);
+    expect(usePageStore.getState().eagerLoadSearchTags).toBeNull();
+    usePageStore.getState().actions.setIsLoadingPaused(false);
+    usePageStore.getState().actions.cancelCurrentPageLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingFiles).toBe(false),
+    );
+
+    for (let i = 1; i <= 55; i++) {
+      usePageStore.setState({
+        activePageKey: `page-${i}`,
+        isLoadingFiles: true,
+        isLoadingPaused: true,
+        totalFileCount: THRESHOLD + 1,
+      });
+      usePageStore.getState().actions.setIsLoadingPaused(false);
+      if (i === 49) {
+        expect(usePageStore.getState().eagerLoadSearchTags).toEqual([
+          "another:tag",
+        ]);
+      }
+    }
+    expect(usePageStore.getState().eagerLoadPageKeys).toHaveLength(50);
+    expect(usePageStore.getState().eagerLoadPageKeys).not.toContain(
+      SEARCH_PAGE_KEY,
+    );
+    expect(usePageStore.getState().eagerLoadSearchTags).toBeNull();
+
+    usePageStore.getState().actions.setIsLoadingPaused(true);
+    expect(usePageStore.getState().eagerLoadPageKeys).not.toContain("page-55");
+
+    usePageStore.setState({
+      virtualPages: { "page-10": { name: "Temp", fileIds: [1] } },
+      virtualPageKeys: ["page-10"],
+    });
+    usePageStore.getState().actions.removeVirtualPage("page-10");
+    expect(usePageStore.getState().eagerLoadPageKeys).not.toContain("page-10");
+  });
+
+  it("cancels, switches pages, and handles fetch errors cleanly from a paused state", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    // 1. Cancel rejects pending demandFetchMetadata and stops fetching.
+    const load1 = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    const slowFetch = deferred<ReturnType<typeof metadataResponse>>();
+    vi.spyOn(client, "getFileMetadata").mockReturnValueOnce(slowFetch.promise);
+    const demand1 = usePageStore
+      .getState()
+      .metadataLoadController!.demandFetchMetadata([THRESHOLD + 1]);
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingAwake).toBe(true),
+    );
+    usePageStore.getState().actions.cancelCurrentPageLoad();
+    slowFetch.reject(
+      Object.assign(new Error("Aborted"), { name: "AbortError" }),
+    );
+    await expect(demand1).rejects.toThrow("Aborted");
+    await load1;
+    expect(usePageStore.getState().isLoadingFiles).toBe(false);
+    expect(usePageStore.getState().isLoadingAwake).toBe(false);
+
+    // 2. Fetch failure after sparse out-of-order load condenses loadedFiles and clears controller.
+    const load2 = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    await usePageStore
+      .getState()
+      .metadataLoadController!.demandFetchMetadata([FILE_COUNT]);
+    vi.spyOn(client, "getFileMetadata").mockRejectedValueOnce(
+      new Error("Network failure"),
+    );
+    await expect(
+      usePageStore
+        .getState()
+        .metadataLoadController!.demandFetchMetadata([THRESHOLD + 1]),
+    ).rejects.toThrow("Network failure");
+    await load2;
+    expect(usePageStore.getState().error).toBe("Failed to load file data");
+    expect(usePageStore.getState().isLoadingPaused).toBe(false);
+    expect(usePageStore.getState().metadataLoadController).toBeNull();
+    expectDenseState();
+
+    // 3. Switching to a failing Hydrus page wakes paused load and clears dead controllers.
+    const load3 = startSearchLoad();
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().isLoadingPaused).toBe(true),
+    );
+    vi.spyOn(client, "getPageInfo").mockRejectedValueOnce(
+      new Error("Hydrus unavailable"),
+    );
+    await usePageStore.getState().actions.setPage("hydrus-2", "hydrus");
+    await load3;
+    expect(usePageStore.getState().error).toBe("Failed to load page data");
+    expect(usePageStore.getState().isLoadingFiles).toBe(false);
+    expect(usePageStore.getState().isLoadingPaused).toBe(false);
+    expect(usePageStore.getState().isLoadingAwake).toBe(false);
+    expect(usePageStore.getState().metadataLoadController).toBeNull();
+
+    consoleError.mockRestore();
+  });
+});
 
 describe("pageStore relationship actions", () => {
   beforeEach(() => {
@@ -164,262 +646,5 @@ describe("pageStore relationship actions", () => {
 
     expect(setKings).toHaveBeenCalledWith([2]);
     expect(refresh).toHaveBeenCalledWith([2]);
-  });
-});
-
-describe("pageStore refreshPage", () => {
-  beforeEach(() => {
-    resetPageStore();
-    useSearchStore.setState({
-      searchTags: ["inbox"],
-      searchSort: SortFilesBy.IMPORT_TIME,
-      searchAscending: false,
-      searchResults: [],
-      searchStatus: "initial",
-      searchError: null,
-      autoSearch: false,
-      cancelSearch: null,
-      serial: 0,
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("reruns the current search once when refreshing the search page", async () => {
-    const searchFiles = vi.spyOn(client, "searchFiles").mockResolvedValue({
-      version: 1,
-      hydrus_version: 1,
-      file_ids: [10, 20],
-    });
-    useSearchStore.setState({
-      searchTags: ["character:test"],
-      searchResults: [1],
-      searchStatus: "loaded",
-      autoSearch: false,
-    });
-    const updatePageContents = vi
-      .spyOn(usePageStore.getState().actions, "updatePageContents")
-      .mockResolvedValue(undefined);
-    const performSearch = vi.spyOn(
-      useSearchStore.getState().actions,
-      "performSearch",
-    );
-    usePageStore.setState({
-      activePageKey: SEARCH_PAGE_KEY,
-      pageType: "search",
-    });
-
-    await usePageStore
-      .getState()
-      .actions.refreshPage(SEARCH_PAGE_KEY, "search");
-
-    expect(performSearch).toHaveBeenCalledTimes(1);
-    expect(searchFiles).toHaveBeenCalledTimes(1);
-    expect(searchFiles).toHaveBeenCalledWith(
-      {
-        tags: ["character:test"],
-        file_sort_type: SortFilesBy.IMPORT_TIME,
-        file_sort_asc: false,
-      },
-      expect.anything(),
-    );
-    expect(updatePageContents).toHaveBeenCalledTimes(1);
-    expect(updatePageContents).toHaveBeenCalledWith(SEARCH_PAGE_KEY, "search");
-  });
-
-  it("keeps the server's search results when refreshing a query page", async () => {
-    const searchFiles = vi.spyOn(client, "searchFiles").mockResolvedValue({
-      version: 1,
-      hydrus_version: 1,
-      file_ids: [101, 102],
-    });
-    const getFileMetadata = vi
-      .spyOn(client, "getFileMetadata")
-      .mockResolvedValue(metadataResponse([101, 102]));
-    useSearchStore.setState({
-      searchTags: ["character:test"],
-      searchResults: [1],
-      searchStatus: "loaded",
-      autoSearch: false,
-    });
-    usePageStore.setState({
-      activePageKey: SEARCH_PAGE_KEY,
-      pageType: "search",
-    });
-
-    await usePageStore
-      .getState()
-      .actions.refreshPage(SEARCH_PAGE_KEY, "search");
-
-    await vi.waitFor(() => {
-      expect(usePageStore.getState().fileIds).toEqual([101, 102]);
-    });
-    expect(searchFiles).toHaveBeenCalledWith(
-      expect.objectContaining({ tags: ["character:test"] }),
-      expect.anything(),
-    );
-    expect(getFileMetadata).toHaveBeenCalledWith([101, 102], expect.anything());
-  });
-
-  it("uses the existing Hydrus refresh and poll flow", async () => {
-    const refreshPage = vi
-      .spyOn(client, "refreshPage")
-      .mockResolvedValue(undefined);
-    const getPageInfo = vi.spyOn(client, "getPageInfo").mockResolvedValue({
-      version: 1,
-      hydrus_version: 1,
-      page_info: {
-        name: "Inbox",
-        page_key: "page-1",
-        page_state: 0,
-        page_type: 0,
-        is_media_page: true,
-        media: { num_files: 2, hash_ids: [1, 2] },
-      },
-    });
-    const updatePageContents = vi
-      .spyOn(usePageStore.getState().actions, "updatePageContents")
-      .mockResolvedValue(undefined);
-    usePageStore.setState({
-      activePageKey: "page-1",
-      pageType: "hydrus",
-    });
-
-    await usePageStore.getState().actions.refreshPage("page-1", "hydrus");
-
-    expect(refreshPage).toHaveBeenCalledWith("page-1");
-    expect(getPageInfo).toHaveBeenCalledWith("page-1");
-    expect(updatePageContents).toHaveBeenCalledWith("page-1", "hydrus");
-  });
-
-  it("refreshes virtual page metadata from its existing file IDs without searching", async () => {
-    const searchFiles = vi.spyOn(client, "searchFiles");
-    const getFileMetadata = vi
-      .spyOn(client, "getFileMetadata")
-      .mockResolvedValue(metadataResponse([7, 8]));
-    usePageStore.setState({
-      activePageKey: "virtual-1",
-      pageType: "virtual",
-      virtualPages: {
-        "virtual-1": { name: "Manual", fileIds: [7, 8] },
-      },
-    });
-
-    await usePageStore.getState().actions.refreshPage("virtual-1", "virtual");
-
-    expect(searchFiles).not.toHaveBeenCalled();
-    expect(getFileMetadata).toHaveBeenCalledWith([7, 8], expect.anything());
-    expect(usePageStore.getState().fileIds).toEqual([7, 8]);
-    expect(usePageStore.getState().virtualPages["virtual-1"]?.fileIds).toEqual([
-      7, 8,
-    ]);
-  });
-});
-
-describe("pageStore eager metadata loading", () => {
-  const FILE_COUNT = 1000;
-  const THRESHOLD = 512;
-
-  beforeEach(() => {
-    resetPageStore();
-    usePreferencesStore.setState({ eagerLoadThreshold: THRESHOLD });
-    useSearchStore.setState({
-      searchTags: ["inbox"],
-      searchResults: Array.from(
-        { length: FILE_COUNT },
-        (_, index) => index + 1,
-      ),
-      searchStatus: "loaded",
-      autoSearch: false,
-      cancelSearch: null,
-      serial: 0,
-    });
-    vi.spyOn(client, "getFileMetadata").mockImplementation(async (fileIds) =>
-      metadataResponse(fileIds),
-    );
-  });
-
-  afterEach(() => {
-    usePageStore.getState().actions.cancelCurrentPageLoad();
-    vi.restoreAllMocks();
-  });
-
-  function startLoading() {
-    usePageStore.setState({
-      activePageKey: SEARCH_PAGE_KEY,
-      pageType: "search",
-    });
-    void usePageStore
-      .getState()
-      .actions.updatePageContents(SEARCH_PAGE_KEY, "search");
-  }
-
-  it("loads up to the threshold, then pauses the rest", async () => {
-    startLoading();
-
-    await vi.waitFor(() =>
-      expect(usePageStore.getState().isLoadingPaused).toBe(true),
-    );
-    expect(usePageStore.getState().loadedFileCount).toBe(THRESHOLD);
-
-    // Nothing more is fetched until the page is resumed.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(usePageStore.getState().loadedFileCount).toBe(THRESHOLD);
-  });
-
-  it("loads the rest and remembers the page when resumed", async () => {
-    startLoading();
-    await vi.waitFor(() =>
-      expect(usePageStore.getState().isLoadingPaused).toBe(true),
-    );
-
-    usePageStore.getState().actions.setIsLoadingPaused(false);
-
-    await vi.waitFor(() =>
-      expect(usePageStore.getState().loadedFileCount).toBe(FILE_COUNT),
-    );
-    expect(usePageStore.getState().isLoadingPaused).toBe(false);
-    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([
-      SEARCH_PAGE_KEY,
-    ]);
-  });
-
-  it("does not pause a remembered page on the next load", async () => {
-    usePageStore.setState({ eagerLoadPageKeys: [SEARCH_PAGE_KEY] });
-    startLoading();
-
-    await vi.waitFor(() =>
-      expect(usePageStore.getState().loadedFileCount).toBe(FILE_COUNT),
-    );
-    expect(usePageStore.getState().isLoadingPaused).toBe(false);
-  });
-
-  it("forgets the page when loading is paused again", () => {
-    usePageStore.setState({
-      activePageKey: SEARCH_PAGE_KEY,
-      eagerLoadPageKeys: [SEARCH_PAGE_KEY],
-    });
-
-    usePageStore.getState().actions.setIsLoadingPaused(true);
-
-    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([]);
-  });
-
-  it("cancels a paused load without resuming or remembering it", async () => {
-    startLoading();
-    await vi.waitFor(() =>
-      expect(usePageStore.getState().isLoadingPaused).toBe(true),
-    );
-    const fetches = vi.mocked(client.getFileMetadata).mock.calls.length;
-
-    usePageStore.getState().actions.cancelCurrentPageLoad();
-
-    expect(usePageStore.getState().isLoadingFiles).toBe(false);
-    expect(usePageStore.getState().isLoadingPaused).toBe(false);
-    expect(usePageStore.getState().eagerLoadPageKeys).toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(vi.mocked(client.getFileMetadata).mock.calls.length).toBe(fetches);
   });
 });
