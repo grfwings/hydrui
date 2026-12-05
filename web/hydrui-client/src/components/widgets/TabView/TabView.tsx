@@ -1,16 +1,61 @@
 import { MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import React, { useEffect, useRef, useState } from "react";
 
+import { Page } from "@/api/types";
+import ConfirmModal from "@/components/modals/ConfirmModal/ConfirmModal";
 import PageView from "@/components/widgets/PageView/PageView";
+import {
+  CLOSE_PAGE_MIN_API_VERSION,
+  HydrusPageType,
+  isImporterPageType,
+} from "@/constants/imports";
 import {
   Tab,
   resolveActiveTabIndex,
   tabContainsKey,
   useTabs,
 } from "@/hooks/useTabs";
+import { client } from "@/store/apiStore";
 import { usePageActions, usePageStore } from "@/store/pageStore";
+import { findHydrusPage } from "@/store/pageUtils";
+import { useToastActions } from "@/store/toastStore";
+import { getImporterCloseStatus } from "@/utils/downloadQueue";
 
 import "./index.css";
+
+async function getHydrusCloseWarnings(page: Page): Promise<string[]> {
+  if (!isImporterPageType(page.page_type)) {
+    const warnings = await Promise.all(
+      (page.pages ?? []).map(getHydrusCloseWarnings),
+    );
+    return warnings.flat();
+  }
+
+  // Match Hydrus's default: confirm for pending or existing file imports.
+  // Hydrus doesn't expose all of the Simple Downloader's pending job state.
+  try {
+    const { page_info } = await client.getPageInfo(page.page_key, true);
+    const status = getImporterCloseStatus(page_info);
+    if (status) {
+      if (
+        status.hasUnpausedPendingFiles &&
+        page.page_type !== HydrusPageType.SIMPLE_DOWNLOADER
+      ) {
+        return [`"${page.name}" is still importing.`];
+      }
+      if (status.itemCount > 0) {
+        const noun = status.itemCount === 1 ? "item" : "items";
+        return [
+          `"${page.name}" holds ${status.itemCount.toLocaleString()} import ${noun}.`,
+        ];
+      }
+      return [];
+    }
+  } catch (error) {
+    console.warn("Failed to check importer status before closing:", error);
+  }
+  return [`Hydrui couldn't check the import queue for "${page.name}".`];
+}
 
 interface TabRowProps {
   tabs: Tab[];
@@ -21,12 +66,27 @@ const TabRow: React.FC<TabRowProps> = ({ tabs }) => {
   const {
     activePageKey,
     selectedPageKeys,
-    actions: { setPage, removeVirtualPage, setSelectedPageKeys },
+    hydrusApiVersion,
+    actions: {
+      setPage,
+      removeVirtualPage,
+      setSelectedPageKeys,
+      closeHydrusPage,
+    },
   } = usePageStore();
+  const { addToast } = useToastActions();
+
+  const canCloseHydrusPages =
+    hydrusApiVersion !== null && hydrusApiVersion >= CLOSE_PAGE_MIN_API_VERSION;
 
   const [currentIndex, setCurrentIndex] = useState<number>(() =>
     resolveActiveTabIndex(tabs, activePageKey, -1),
   );
+  const [pendingCloseTab, setPendingCloseTab] = useState<{
+    tab: Tab;
+    warning: string;
+  } | null>(null);
+  const [closingHydrusTab, setClosingHydrusTab] = useState(false);
   const tabBarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -128,6 +188,13 @@ const TabRow: React.FC<TabRowProps> = ({ tabs }) => {
       return;
     }
 
+    if (tab.type === "hydrus") {
+      if (!pendingCloseTab) {
+        await closeHydrusTab(tab);
+      }
+      return;
+    }
+
     // Remove from selected keys
     setSelectedPageKeys(selectedPageKeys.filter((key) => key !== tab.key));
 
@@ -144,6 +211,41 @@ const TabRow: React.FC<TabRowProps> = ({ tabs }) => {
         // Try to switch to the tab to the left.
         await setTab(Math.max(0, currentIndex - 1));
       }
+    }
+  };
+
+  const closeHydrusTab = async (tab: Tab, confirmed = false) => {
+    if (!canCloseHydrusPages || closingHydrusTab) return;
+    const page = findHydrusPage(usePageStore.getState().pages, tab.key);
+    if (!page) return;
+
+    // If the closed tab is active, switch to the tab beside it.
+    const index = tabs.findIndex((t) => t.key === tab.key);
+    const neighbour = tabs[index - 1] ?? tabs[index + 1];
+    setClosingHydrusTab(true);
+    try {
+      if (!confirmed) {
+        const warnings = await getHydrusCloseWarnings(page);
+        if (warnings.length > 0) {
+          if (page.pages?.length) {
+            warnings.push(
+              "Closing this group also closes the pages inside it.",
+            );
+          }
+          warnings.push("Hydrui can't reopen closed Hydrus pages.");
+          setPendingCloseTab({ tab, warning: warnings.join(" ") });
+          return;
+        }
+      }
+      await closeHydrusPage(
+        tab.key,
+        neighbour ? { pageKey: neighbour.key, type: neighbour.type } : null,
+      );
+    } catch (error) {
+      console.error("Failed to close Hydrus page:", error);
+      addToast(`Failed to close page "${tab.name}".`, "error");
+    } finally {
+      setClosingHydrusTab(false);
     }
   };
 
@@ -270,10 +372,13 @@ const TabRow: React.FC<TabRowProps> = ({ tabs }) => {
                 onClick={(e) => handleCloseTab(index, e)}
                 aria-label={`Close ${tab.name} tab`}
                 tabIndex={-1} // Exclude from tab sequence, accessible via delete key
-                disabled={tab.type === "hydrus"}
+                disabled={
+                  tab.type === "hydrus" &&
+                  (!canCloseHydrusPages || closingHydrusTab)
+                }
                 title={
-                  tab.type === "hydrus"
-                    ? "Hydrus tabs cannot currently be closed from Hydrui."
+                  tab.type === "hydrus" && !canCloseHydrusPages
+                    ? `Closing Hydrus pages needs Hydrus Client API v${CLOSE_PAGE_MIN_API_VERSION} or newer.`
                     : undefined
                 }
               >
@@ -299,6 +404,21 @@ const TabRow: React.FC<TabRowProps> = ({ tabs }) => {
           <PageView pageKey={tabs[currentIndex].key} />
         )}
       </div>
+
+      {pendingCloseTab && (
+        <ConfirmModal
+          title={`Close "${pendingCloseTab.tab.name}"?`}
+          message={pendingCloseTab.warning}
+          confirmLabel="Close page"
+          cancelLabel="Cancel"
+          onCancel={() => setPendingCloseTab(null)}
+          onConfirm={() => {
+            const { tab } = pendingCloseTab;
+            setPendingCloseTab(null);
+            void closeHydrusTab(tab, true);
+          }}
+        />
+      )}
     </div>
   );
 };

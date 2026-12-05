@@ -648,3 +648,135 @@ describe("pageStore relationship actions", () => {
     expect(refresh).toHaveBeenCalledWith([2]);
   });
 });
+
+describe("pageStore closeHydrusPage", () => {
+  const pageTree = [
+    { name: "Inbox", page_key: "inbox" },
+    {
+      name: "Downloads",
+      page_key: "downloads",
+      page_type: 10,
+      pages: [
+        { name: "Gallery", page_key: "gallery", page_type: 1 },
+        { name: "Watcher", page_key: "watcher", page_type: 9 },
+      ],
+    },
+  ];
+
+  function pagesResponse(pages: typeof pageTree, version = 97) {
+    return {
+      version,
+      hydrus_version: 1,
+      pages: { name: "Root", page_key: "root", pages },
+    };
+  }
+
+  beforeEach(() => {
+    resetPageStore();
+    usePageStore.setState({ pages: pageTree, selectedPageKeys: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("records the Hydrus API version when it fetches pages", async () => {
+    vi.spyOn(client, "getPages").mockResolvedValue(pagesResponse(pageTree, 97));
+    usePageStore.setState({ activePageKey: SEARCH_PAGE_KEY });
+
+    await usePageStore.getState().actions.fetchPages();
+
+    expect(usePageStore.getState().hydrusApiVersion).toBe(97);
+  });
+
+  it("closes a page of pages and forgets the pages it contained", async () => {
+    const closePage = vi.spyOn(client, "closePage").mockResolvedValue();
+    const getPages = vi
+      .spyOn(client, "getPages")
+      .mockResolvedValue(pagesResponse([pageTree[0]!]));
+    const setPage = vi
+      .spyOn(usePageStore.getState().actions, "setPage")
+      .mockResolvedValue();
+    usePageStore.setState({
+      activePageKey: "gallery",
+      pageType: "hydrus",
+      selectedPageKeys: ["gallery", "inbox"],
+      alwaysEagerLoadPageKeys: ["watcher", "inbox"],
+      eagerLoadPageKeys: ["downloads"],
+    });
+
+    await usePageStore.getState().actions.closeHydrusPage("downloads", {
+      pageKey: "inbox",
+      type: "hydrus",
+    });
+
+    const state = usePageStore.getState();
+    expect(closePage).toHaveBeenCalledWith("downloads");
+    expect(setPage).toHaveBeenCalledWith("inbox", "hydrus");
+    expect(getPages).toHaveBeenCalled();
+    expect(state.pages).toEqual([pageTree[0]]);
+    expect(state.selectedPageKeys).toEqual(["inbox"]);
+    expect(state.alwaysEagerLoadPageKeys).toEqual(["inbox"]);
+    expect(state.eagerLoadPageKeys).toEqual([]);
+  });
+
+  it("keeps the active page and removes the closed page before the refresh", async () => {
+    vi.spyOn(client, "closePage").mockResolvedValue();
+    const refresh = deferred<ReturnType<typeof pagesResponse>>();
+    vi.spyOn(client, "getPages").mockReturnValue(refresh.promise);
+    const setPage = vi
+      .spyOn(usePageStore.getState().actions, "setPage")
+      .mockResolvedValue();
+    usePageStore.setState({ activePageKey: "inbox", pageType: "hydrus" });
+
+    const closing = usePageStore
+      .getState()
+      .actions.closeHydrusPage("watcher", {
+        pageKey: "gallery",
+        type: "hydrus",
+      });
+
+    await vi.waitFor(() =>
+      expect(usePageStore.getState().pages[1]?.pages).toEqual([
+        { name: "Gallery", page_key: "gallery", page_type: 1 },
+      ]),
+    );
+    expect(setPage).not.toHaveBeenCalled();
+
+    refresh.resolve(pagesResponse(pageTree));
+    await closing;
+  });
+
+  it("falls back to the search page when there is no other tab", async () => {
+    vi.spyOn(client, "closePage").mockResolvedValue();
+    vi.spyOn(client, "getPages").mockResolvedValue(pagesResponse([]));
+    const setPage = vi
+      .spyOn(usePageStore.getState().actions, "setPage")
+      .mockResolvedValue();
+    usePageStore.setState({ activePageKey: "inbox", pageType: "hydrus" });
+
+    await usePageStore.getState().actions.closeHydrusPage("inbox", null);
+
+    expect(setPage).toHaveBeenCalledWith(SEARCH_PAGE_KEY, "search");
+  });
+
+  it("changes nothing when Hydrus does not close the page", async () => {
+    vi.spyOn(client, "closePage").mockRejectedValue(new Error("404"));
+    const getPages = vi.spyOn(client, "getPages");
+    usePageStore.setState({
+      activePageKey: "inbox",
+      pageType: "hydrus",
+      selectedPageKeys: ["inbox"],
+    });
+
+    await expect(
+      usePageStore.getState().actions.closeHydrusPage("inbox", null),
+    ).rejects.toThrow("404");
+
+    const state = usePageStore.getState();
+    expect(getPages).not.toHaveBeenCalled();
+    expect(state.activePageKey).toBe("inbox");
+    expect(state.pages).toEqual(pageTree);
+    expect(state.selectedPageKeys).toEqual(["inbox"]);
+  });
+});

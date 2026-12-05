@@ -11,7 +11,10 @@ import { isDemoMode } from "@/utils/modes";
 
 import {
   SEARCH_PAGE_KEY,
+  collectHydrusPageKeys,
+  findHydrusPage,
   flattenHydrusPages,
+  removeHydrusPage,
   resolveStartupPage,
 } from "./pageUtils";
 import { usePreferencesStore } from "./preferencesStore";
@@ -109,6 +112,13 @@ interface PageState extends PersistedState {
     ) => void;
     refreshPage: (pageKey: string, type: PageType) => Promise<void>;
     fetchPages: () => Promise<void>;
+    // Closes a page in the Hydrus client. If the active page closes, the
+    // fallback page becomes active (or the search page if there is none).
+    // Throws if Hydrus does not close the page.
+    closeHydrusPage: (
+      pageKey: string,
+      fallback: { pageKey: string; type: PageType } | null,
+    ) => Promise<void>;
     setSelectedPageKeys: (keys: string[]) => void;
     addSelectedPageKey: (key: string) => void;
     removeSelectedPageKey: (key: string) => void;
@@ -869,7 +879,7 @@ export const usePageStore = create<PageState>()(
               const pages = response.pages.pages ?? [];
               const lastPage = get();
               const firstSelectablePage = flattenHydrusPages(pages)[0];
-              set({ pages });
+              set({ pages, hydrusApiVersion: response.version });
 
               const startupPage =
                 isDemoMode &&
@@ -928,7 +938,7 @@ export const usePageStore = create<PageState>()(
               const pages = response.pages.pages ?? [];
               const firstSelectablePage = flattenHydrusPages(pages)[0];
 
-              set({ pages });
+              set({ pages, hydrusApiVersion: response.version });
 
               // If we don't have an active page yet, use the first API page or the search page
               const { activePageKey } = get();
@@ -941,6 +951,40 @@ export const usePageStore = create<PageState>()(
               console.error("Failed to fetch pages:", error);
               reportPageListError();
             }
+          },
+
+          closeHydrusPage: async (pageKey, fallback) => {
+            await client.closePage(pageKey);
+
+            // Closing a page of pages also closes the pages it contains.
+            const closedPage = findHydrusPage(get().pages, pageKey);
+            const closedKeys = new Set(
+              closedPage ? collectHydrusPageKeys(closedPage) : [pageKey],
+            );
+
+            const { activePageKey } = get();
+            if (activePageKey !== null && closedKeys.has(activePageKey)) {
+              const next =
+                fallback && !closedKeys.has(fallback.pageKey)
+                  ? fallback
+                  : { pageKey: SEARCH_PAGE_KEY, type: "search" as const };
+              get().actions.setPage(next.pageKey, next.type);
+            }
+
+            set((state) => ({
+              pages: removeHydrusPage(state.pages, pageKey),
+              selectedPageKeys: state.selectedPageKeys.filter(
+                (key) => !closedKeys.has(key),
+              ),
+              alwaysEagerLoadPageKeys: state.alwaysEagerLoadPageKeys.filter(
+                (key) => !closedKeys.has(key),
+              ),
+              eagerLoadPageKeys: state.eagerLoadPageKeys.filter(
+                (key) => !closedKeys.has(key),
+              ),
+            }));
+
+            await get().actions.fetchPages();
           },
 
           updatePageContents: async (pageKey: string, type: PageType) => {

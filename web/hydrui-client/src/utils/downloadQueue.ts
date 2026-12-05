@@ -522,6 +522,24 @@ function hasImporterManagement(
   );
 }
 
+export function getImporterCloseStatus(
+  pageInfo: PageInfoResponse["page_info"],
+): { itemCount: number; hasUnpausedPendingFiles: boolean } | null {
+  if (!hasImporterManagement(pageInfo)) return null;
+
+  const importers = collectRawImporters(pageInfo);
+  return {
+    itemCount: importers.reduce(
+      (count, { imports }) => count + imports.total_to_process,
+      0,
+    ),
+    hasUnpausedPendingFiles: importers.some(
+      ({ imports, filesPaused }) =>
+        !filesPaused && imports.total_processed < imports.total_to_process,
+    ),
+  };
+}
+
 export function summarizePageQueue(
   pageInfo: PageInfoResponse["page_info"],
 ): QueueSummary | null {

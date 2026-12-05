@@ -45,6 +45,41 @@ export function flattenHydrusPages(
   });
 }
 
+export function findHydrusPage(
+  pages: Page[],
+  pageKey: string,
+): Page | undefined {
+  for (const page of pages) {
+    if (page.page_key === pageKey) {
+      return page;
+    }
+    const found = findHydrusPage(page.pages ?? [], pageKey);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+// Returns the key of the page and the keys of all pages it contains.
+export function collectHydrusPageKeys(page: Page): string[] {
+  return [
+    page.page_key,
+    ...(page.pages ?? []).flatMap((child) => collectHydrusPageKeys(child)),
+  ];
+}
+
+// Returns a copy of the page tree without the page that has this key.
+export function removeHydrusPage(pages: Page[], pageKey: string): Page[] {
+  return pages
+    .filter((page) => page.page_key !== pageKey)
+    .map((page) =>
+      page.pages
+        ? { ...page, pages: removeHydrusPage(page.pages, pageKey) }
+        : page,
+    );
+}
+
 export function resolveStartupPage({
   startupPageKey,
   lastPageKey,

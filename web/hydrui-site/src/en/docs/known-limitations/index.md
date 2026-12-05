@@ -2,7 +2,9 @@
 
 Hydrui has some limitations that may, at times, be counter-intuitive. Some of these limitations are simply issues with Hydrui that could be fixed with work, whereas some of the other limitations are a result of limitations with the hydrus network or other circumstances.
 
-- **Hydrui can not create or destroy hydrus client pages.** This is an API limitation. Instead, it will just show them as-is. Hydrui will create "virtual" pages that don't show up within the hydrus network for operations where it is needed (e.g. finding similar files.)
+- **Closing Hydrus pages requires Hydrus Client API v97 or newer.** Hydrui uses the Hydrus client's default confirmation rules: it asks before closing a downloader or importer that has import items, including one inside a page of pages. It also asks if it cannot check an import queue. Hydrui cannot read the desktop client's confirmation settings.
+
+- **Hydrui creates "virtual" pages that don't show up within the hydrus network for some operations** (e.g. finding similar files.) Hydrui does not otherwise create hydrus client pages from the tab bar.
 
 - **Hydrui virtual pages are local-only and are lost if the `localStorage` is cleared.** It would be possible to resolve this, at least when using Hydrui Server.
 
