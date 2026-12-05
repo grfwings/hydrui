@@ -99,6 +99,7 @@ interface PageState extends PersistedState {
   startupInitialized: boolean;
   activeHydrusPageType: number | null;
   activePageQueueSummary: QueueSummary | null;
+  hydrusApiVersion: number | null;
   // Actions
   actions: {
     initializeStartup: () => Promise<void>;
@@ -848,6 +849,7 @@ export const usePageStore = create<PageState>()(
         startupInitialized: false,
         activeHydrusPageType: null,
         activePageQueueSummary: null,
+        hydrusApiVersion: null,
         alwaysEagerLoadPageKeys: [],
         eagerLoadPageKeys: [],
         eagerLoadSearchTags: null,

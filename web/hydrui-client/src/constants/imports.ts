@@ -33,6 +33,9 @@ export const IMPORTER_PAGE_TYPES = new Set<number>([
 
 export const HYDRUI_RETRY_PAGE_PREFIX = "hydrui retries";
 
+// Hydrus Client API v97 introduced POST /manage_pages/close_page.
+export const CLOSE_PAGE_MIN_API_VERSION = 97;
+
 export function isImporterPageType(
   pageType: number | null | undefined,
 ): boolean {
