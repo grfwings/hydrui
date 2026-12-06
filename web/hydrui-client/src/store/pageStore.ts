@@ -158,6 +158,7 @@ interface PageState extends PersistedState {
       comparator: (a: number, b: number) => number,
     ) => Promise<void>;
     refreshFileMetadata: (fileIds: number[]) => Promise<void>;
+    applyFileMetadata: (metadata: FileMetadata[]) => void;
     updateFileNotes: (
       fileId: number,
       notes: Record<string, string>,
@@ -1449,19 +1450,24 @@ export const usePageStore = create<PageState>()(
             }));
           },
 
+          applyFileMetadata: (metadata: FileMetadata[]) => {
+            if (metadata.length === 0) {
+              return;
+            }
+            const metadataById = new Map(
+              metadata.map((file) => [file.file_id, file]),
+            );
+            set((state) => ({
+              loadedFiles: state.loadedFiles.map(
+                (file) => metadataById.get(file.file_id) ?? file,
+              ),
+            }));
+          },
+
           refreshFileMetadata: async (fileIds: number[]) => {
             try {
               const response = await client.getFileMetadata(fileIds);
-              if (response.metadata.length > 0) {
-                set((state) => ({
-                  loadedFiles: state.loadedFiles.map((file) => {
-                    const updatedFile = response.metadata.find(
-                      (m) => m.file_id === file.file_id,
-                    );
-                    return updatedFile || file;
-                  }),
-                }));
-              }
+              get().actions.applyFileMetadata(response.metadata);
             } catch (error) {
               console.error("Failed to refresh file metadata:", error);
             }

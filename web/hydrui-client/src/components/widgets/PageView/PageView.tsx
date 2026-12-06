@@ -66,11 +66,17 @@ import { MenuItem, useContextMenuStore } from "@/store/contextMenuStore";
 import { type PageType, usePageStore } from "@/store/pageStore";
 import { usePreferencesStore } from "@/store/preferencesStore";
 import { useSearchStore } from "@/store/searchStore";
+import { useServicesStore } from "@/store/servicesStore";
 import { useToastStore } from "@/store/toastStore";
 import { isServerMode } from "@/utils/modes";
 
 import { PageSearchBar } from "./PageSearchBar";
 import { Thumbnail } from "./Thumbnail";
+import {
+  getFileLocationMetadata,
+  prepareFileLocationAction,
+} from "./fileLocationActions";
+import { FileLocationAction, fileLocationMenu } from "./fileLocationMenu";
 import { GridMetrics, computeGridMetrics } from "./gridMetrics";
 import "./index.css";
 import {
@@ -164,6 +170,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       unarchiveFiles,
       deleteFiles,
       undeleteFiles,
+      applyFileMetadata,
     },
     selectedFilesByPage,
     activeFileByPage,
@@ -203,6 +210,8 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
   const [showEditTagsModal, setShowEditTagsModal] = useState(false);
   const [showEditUrlsModal, setShowEditUrlsModal] = useState(false);
   const [showEditNotesModal, setShowEditNotesModal] = useState(false);
+  const [locationConfirmation, setLocationConfirmation] =
+    useState<React.ComponentProps<typeof ConfirmModal> | null>(null);
   const [showImportUrlsModal, setShowImportUrlsModal] = useState(false);
   const [showDownloadQueueModal, setShowDownloadQueueModal] = useState(false);
   const [showTokenPassingModal, setShowTokenPassingModal] = useState(false);
@@ -235,6 +244,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     showEditTagsModal ||
     showEditUrlsModal ||
     showEditNotesModal ||
+    locationConfirmation !== null ||
     showImportUrlsModal ||
     showDownloadQueueModal ||
     showTokenPassingModal ||
@@ -1166,6 +1176,43 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     openFileContextMenu({ x: event.clientX, y: event.clientY }, fileId);
   };
 
+  const requestFileLocationAction = async (action: FileLocationAction) => {
+    const showError = (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      addToast(`Could not ${action.kind} files: ${message}`, "error");
+    };
+    try {
+      const prepared = await prepareFileLocationAction(
+        action,
+        useServicesStore.getState().services,
+        applyFileMetadata,
+      );
+      if (usePageStore.getState().activePageKey !== pageKey) return;
+      if (!prepared) {
+        addToast("No selected files match this action.", "info");
+        return;
+      }
+      setLocationConfirmation({
+        title: prepared.title,
+        message: prepared.message,
+        confirmLabel: prepared.confirmLabel,
+        cancelLabel: "Cancel",
+        onCancel: () => setLocationConfirmation(null),
+        onConfirm: async () => {
+          setLocationConfirmation(null);
+          try {
+            await prepared.run();
+            addToast(prepared.successMessage, "success");
+          } catch (error) {
+            showError(error);
+          }
+        },
+      });
+    } catch (error) {
+      showError(error);
+    }
+  };
+
   const openFileContextMenu = (
     position: { x: number; y: number },
     fileId: number,
@@ -1185,9 +1232,20 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     const selectedFileMetadata = loadedFiles.filter((f) =>
       fileWasSelected ? isFileSelected(f.file_id) : f.file_id === fileId,
     );
+    const services = useServicesStore.getState().services;
+    const buildLocationItems = (files: FileMetadata[]) =>
+      fileLocationMenu(files, services, requestFileLocationAction);
+    const loadingLocations =
+      Object.keys(services).length > 0 &&
+      selectedFileMetadata.length < selectedFiles.length;
+    const loadingItem: MenuItem = {
+      id: "file-locations",
+      label: "Loading locations…",
+      disabled: true,
+    };
 
     // Show context menu
-    useContextMenuStore.getState().actions.openMenu(position, [
+    const items: MenuItem[] = [
       {
         id: "open-new-tab",
         label: "Open in New Tab",
@@ -1629,6 +1687,9 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
           },
         ],
       },
+      ...(loadingLocations
+        ? [loadingItem]
+        : buildLocationItems(selectedFileMetadata)),
       {
         id: "divider3",
         divider: true,
@@ -1739,7 +1800,38 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
         label: "",
       },
       ...viewMenuItems,
-    ]);
+    ];
+    useContextMenuStore.getState().actions.openMenu(position, items);
+    if (loadingLocations) {
+      const loadedIds = new Set(
+        selectedFileMetadata.map((file) => file.file_id),
+      );
+      const missingIds = selectedFiles.filter((id) => !loadedIds.has(id));
+      const replaceLoadingItem = (locationItems: MenuItem[]) => {
+        useContextMenuStore.setState((state) =>
+          state.items === items
+            ? {
+                items: items.flatMap((item) =>
+                  item === loadingItem ? locationItems : [item],
+                ),
+              }
+            : state,
+        );
+      };
+      const loadMissing = metadataLoadController
+        ? metadataLoadController.demandFetchMetadata(missingIds)
+        : getFileLocationMetadata(missingIds);
+      void loadMissing.then(
+        (metadata) =>
+          replaceLoadingItem(
+            buildLocationItems([...selectedFileMetadata, ...metadata]),
+          ),
+        () =>
+          replaceLoadingItem([
+            { ...loadingItem, label: "Could not load locations" },
+          ]),
+      );
+    }
   };
 
   // Selection mode ends when the selection becomes empty, or when the page
@@ -2472,6 +2564,8 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
           onClose={() => setShowEditTagsModal(false)}
         />
       )}
+
+      {locationConfirmation && <ConfirmModal {...locationConfirmation} />}
 
       {showImportUrlsModal && (
         <ImportUrlsModal

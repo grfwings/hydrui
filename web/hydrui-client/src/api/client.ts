@@ -32,6 +32,7 @@ import {
   HttpClient,
   HttpRequestOptions,
   HttpResponse,
+  MigrateFilesRequest,
   NewPageRequest,
   NewPageResponse,
   NewPageResponseSchema,
@@ -646,6 +647,16 @@ export class HydrusClient {
 
   async deleteFiles(body: DeleteFilesRequest): Promise<void> {
     return this.postEmpty("/add_files/delete_files", { body });
+  }
+
+  /**
+   * Add files to a local file domain from the local file domains they already
+   * belong to. Hydrus returns before the queued migration is visible in file
+   * metadata, so callers that remove a source domain must wait for fresh
+   * metadata to confirm the destination membership first.
+   */
+  async migrateFiles(body: MigrateFilesRequest): Promise<void> {
+    return this.postEmpty("/add_files/migrate_files", { body });
   }
 
   async undeleteFiles(body: UndeleteFilesRequest): Promise<void> {

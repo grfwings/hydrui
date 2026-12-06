@@ -20,6 +20,7 @@ import {
   FileDomainParam,
   FileMetadata,
   FilesParam,
+  MigrateFilesRequest,
   NewPageRequest,
   Page,
   PageInfoResponse,
@@ -47,12 +48,10 @@ function emptyResponse(status = 204): Response {
 
 function jsonResponse(body: object, status = 200): Response {
   return new Response(
-    new Blob([
-      JSON.stringify({
-        ...body,
-        ...DEMO_API_VERSION,
-      }),
-    ]),
+    JSON.stringify({
+      ...body,
+      ...DEMO_API_VERSION,
+    }),
     { status, headers: new Headers({ "Content-Type": "application/json" }) },
   );
 }
@@ -331,6 +330,11 @@ export class DemoServer implements HttpHandler {
       type: ServiceType.LOCAL_FILE_DOMAIN,
       type_pretty: "local file domain",
     },
+    "6d79206f746865722066696c6573": {
+      name: "my other files",
+      type: ServiceType.LOCAL_FILE_DOMAIN,
+      type_pretty: "local file domain",
+    },
     "7265706f7369746f72792075706461746573": {
       name: "repository updates",
       type: ServiceType.LOCAL_FILE_UPDATE_DOMAIN,
@@ -586,6 +590,10 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
       "f1f9478cbf233ff17fc25359246e2303b3ab7c673baeccde328acdcc0d08a6c5"
     ]!,
   };
+
+  // Real local domains removed when a demo file entered the trash, restored by
+  // the demo undelete handler.
+  private trashedFileDomains: Record<number, string[]> = {};
 
   //
   // Demo helpers
@@ -1352,18 +1360,142 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
 
   private async deleteFiles(body: Blob) {
     const request: DeleteFilesRequest = JSON.parse(await body.text());
+    const sources = [
+      ...(request.file_service_key ? [request.file_service_key] : []),
+      ...(request.file_service_keys ?? []),
+    ];
+    for (const key of sources) {
+      const service = this.services[key];
+      if (!service) {
+        return notFound(`Service key not found: ${key}`);
+      }
+      if (service.type !== ServiceType.LOCAL_FILE_DOMAIN) {
+        return badRequest(`Service key is not a local file domain: ${key}`);
+      }
+    }
+
     for (const file of this.fileMetadata(request)) {
-      file.is_trashed = true;
-      file.is_deleted = true;
+      const current = this.getCurrentFileServices(file);
+      const domainsToRemove =
+        sources.length > 0
+          ? sources
+          : Object.keys(current).filter((key) => {
+              const type = this.services[key]?.type;
+              return (
+                type === ServiceType.LOCAL_FILE_DOMAIN ||
+                type === ServiceType.LOCAL_FILE_UPDATE_DOMAIN
+              );
+            });
+
+      let removedDomain = sources.length === 0;
+      const removedRealDomains: string[] = [];
+      for (const key of domainsToRemove) {
+        if (current[key] === undefined) {
+          continue;
+        }
+        removedDomain = true;
+        if (this.services[key]?.type === ServiceType.LOCAL_FILE_DOMAIN) {
+          removedRealDomains.push(key);
+        }
+        delete current[key];
+      }
+
+      const hasRemainingLocalDomain = Object.keys(current).some((key) => {
+        const type = this.services[key]?.type;
+        return (
+          type === ServiceType.LOCAL_FILE_DOMAIN ||
+          type === ServiceType.LOCAL_FILE_UPDATE_DOMAIN
+        );
+      });
+
+      // An explicit deletion only changes files that actually belonged to the
+      // named domain. A no-op must not move an unrelated file to trash.
+      if (removedDomain && !hasRemainingLocalDomain && !file.is_trashed) {
+        this.trashedFileDomains[file.file_id] = removedRealDomains;
+        current["7472617368"] = {
+          ...this.services["7472617368"],
+          time_imported: Math.floor(Date.now() / 1000),
+        };
+        file.is_trashed = true;
+        file.is_deleted = true;
+      }
+    }
+    return emptyResponse();
+  }
+
+  private getCurrentFileServices(file: FileMetadata) {
+    file.file_services ??= {};
+    file.file_services.current ??= {};
+    return file.file_services.current;
+  }
+
+  private hasRealLocalDomain(file: FileMetadata) {
+    return Object.keys(file.file_services?.current ?? {}).some(
+      (key) => this.services[key]?.type === ServiceType.LOCAL_FILE_DOMAIN,
+    );
+  }
+
+  private async migrateFiles(body: Blob) {
+    const request: MigrateFilesRequest = JSON.parse(await body.text());
+    const destination = this.services[request.file_service_key];
+    if (!destination) {
+      return notFound(`Service key not found: ${request.file_service_key}`);
+    }
+    if (destination.type !== ServiceType.LOCAL_FILE_DOMAIN) {
+      return badRequest(
+        `Destination is not a local file domain: ${request.file_service_key}`,
+      );
+    }
+
+    const files = this.fileMetadata(request);
+    // Validate the whole batch before mutating anything, like upstream.
+    const invalidFile = files.find((file) => !this.hasRealLocalDomain(file));
+    if (invalidFile) {
+      return badRequest(
+        `File ${invalidFile.file_id} is not in a local file domain that can be migrated.`,
+      );
+    }
+
+    for (const file of files) {
+      const current = this.getCurrentFileServices(file);
+      const time = Math.floor(Date.now() / 1000);
+      if (current[request.file_service_key] === undefined) {
+        current[request.file_service_key] = {
+          ...destination,
+          time_imported: time,
+        };
+      }
+      for (const key of [
+        "616c6c206c6f63616c2066696c6573",
+        "616c6c206c6f63616c206d65646961",
+      ]) {
+        if (current[key] === undefined) {
+          const service = this.services[key];
+          if (service) {
+            current[key] = { ...service, time_imported: time };
+          }
+        }
+      }
     }
     return emptyResponse();
   }
 
   private async undeleteFiles(body: Blob) {
     const request: UndeleteFilesRequest = JSON.parse(await body.text());
+    const time = Math.floor(Date.now() / 1000);
     for (const file of this.fileMetadata(request)) {
+      const current = this.getCurrentFileServices(file);
+      const restoredDomains = this.trashedFileDomains[file.file_id] ?? [];
+      delete current["7472617368"];
+      for (const key of restoredDomains) {
+        const service = this.services[key];
+        if (service?.type === ServiceType.LOCAL_FILE_DOMAIN) {
+          current[key] ??= { ...service, time_imported: time };
+        }
+      }
       file.is_trashed = false;
       file.is_deleted = false;
+      delete this.trashedFileDomains[file.file_id];
     }
     return emptyResponse();
   }
@@ -1556,6 +1688,8 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
         return this.addFile(body);
       case "/add_files/delete_files":
         return this.deleteFiles(body);
+      case "/add_files/migrate_files":
+        return this.migrateFiles(body);
       case "/add_files/undelete_files":
         return this.undeleteFiles(body);
       case "/add_files/clear_file_deletion_record":

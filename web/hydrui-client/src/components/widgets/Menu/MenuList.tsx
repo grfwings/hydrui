@@ -320,6 +320,7 @@ const MenuList: React.FC<MenuListProps> = ({
             role="menuitem"
             aria-haspopup={!!item.items}
             aria-expanded={item.items ? isOpen : undefined}
+            title={item.description}
             onClick={() => {
               if (item.disabled) {
                 return;
@@ -518,6 +519,7 @@ export const DrillInMenuList: React.FC<DrillInMenuListProps> = ({
             role="menuitem"
             aria-haspopup={item.items ? "menu" : undefined}
             aria-disabled={item.disabled || undefined}
+            title={item.description}
             onClick={() => activateItem(item)}
             onMouseEnter={() => setFocusedId(item.id)}
           >

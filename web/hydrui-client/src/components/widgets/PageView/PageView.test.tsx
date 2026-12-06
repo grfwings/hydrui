@@ -8,9 +8,12 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FileMetadata } from "@/api/types";
+import { ServiceType } from "@/constants/services";
 import { client } from "@/store/apiStore";
 import { useContextMenuStore } from "@/store/contextMenuStore";
 import { usePageStore } from "@/store/pageStore";
+import { useServicesStore } from "@/store/servicesStore";
 
 import PageView from "./PageView";
 import {
@@ -119,6 +122,7 @@ vi.mock("@/store/pageStore", async () => {
       unarchiveFiles: async () => {},
       deleteFiles: async () => {},
       undeleteFiles: async () => {},
+      applyFileMetadata: vi.fn(),
     },
   }));
 
@@ -163,6 +167,16 @@ vi.mock("@/store/apiStore", () => ({
     searchFiles: async () => ({ file_ids: [] }),
     getFileRelationships: async () => ({ file_relationships: {} }),
     getFileIdsByHashes: async () => ({ metadata: [] }),
+    migrateFiles: vi.fn(async () => {}),
+    deleteFiles: vi.fn(async () => {}),
+    getFileMetadata: async (fileIds: number[]) => ({
+      version: 1,
+      hydrus_version: 1,
+      metadata: fileIds.map((file_id) => ({
+        file_id,
+        hash: `hash-${file_id}`,
+      })),
+    }),
   },
 }));
 
@@ -210,7 +224,20 @@ vi.mock("@/components/modals/BatchAutoTagModal/BatchAutoTagModal", () => ({
   default: () => null,
 }));
 vi.mock("@/components/modals/ConfirmModal/ConfirmModal", () => ({
-  default: () => null,
+  default: ({
+    message,
+    confirmLabel,
+    onConfirm,
+  }: {
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  }) => (
+    <>
+      <p>{message}</p>
+      <button onClick={onConfirm}>{confirmLabel}</button>
+    </>
+  ),
 }));
 vi.mock("@/components/modals/EditNotesModal/EditNotesModal", () => ({
   default: () => null,
@@ -1267,5 +1294,171 @@ describe("PageView relationship menu", () => {
     } finally {
       getFileRelationships.mockRestore();
     }
+  });
+});
+
+describe("PageView file locations menu", () => {
+  const localDomain = (name: string) => ({
+    name,
+    type: ServiceType.LOCAL_FILE_DOMAIN,
+    type_pretty: "local file domain",
+  });
+  const locationsByFile: Record<number, string[]> = {
+    1: ["library"],
+    2: ["work"],
+    3: ["library", "work"],
+  };
+
+  const withLocations = (file: FileMetadata): FileMetadata => {
+    const keys = locationsByFile[file.file_id] ?? [];
+    return {
+      ...file,
+      file_services: {
+        current: Object.fromEntries(keys.map((key) => [key, {}])),
+      },
+    };
+  };
+
+  beforeEach(() => {
+    resetPageStore();
+    useServicesStore.setState({
+      services: {
+        library: localDomain("Library"),
+        work: localDomain("Work"),
+        reference: localDomain("Reference"),
+      },
+    });
+    usePageStore.setState((state) => ({
+      loadedFiles: state.loadedFiles.map(withLocations),
+    }));
+    useContextMenuStore.getState().actions.closeMenu();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    act(() => {
+      useContextMenuStore.getState().actions.closeMenu();
+    });
+    useServicesStore.setState({ services: {} });
+    vi.restoreAllMocks();
+  });
+
+  function openFileMenu(fileId: number) {
+    const item = getFileItem(fileId);
+    dispatchPointer(item, "pointerdown", { pointerType: "mouse", button: 2 });
+    fireEvent.contextMenu(item, { clientX: 20, clientY: 20 });
+    return useContextMenuStore.getState().items;
+  }
+
+  it("offers move pairs based on current memberships and distinguishes strict moves", () => {
+    render(<PageView pageKey="test" />);
+    act(() => {
+      usePageStore.getState().actions.setSelectedFiles("test", [1, 3, 5]);
+    });
+
+    const locations = openFileMenu(3).find(
+      (item) => item.id === "file-locations",
+    );
+    const actions = locations?.items;
+    expect(
+      actions
+        ?.find((item) => item.id === "currently-in")
+        ?.items?.map((item) => item.label),
+    ).toEqual(["Library (2)", "Work (1)"]);
+    expect(actions?.find((item) => item.id === "move")?.items).toContainEqual(
+      expect.objectContaining({
+        label: "from Library to Work (2)",
+        description:
+          "Add the files to the destination and delete from the source. Works when files are already in the destination.",
+      }),
+    );
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        label: "Move (strict) from Library to Work (1)",
+      }),
+    );
+  });
+
+  it("moves only the right-clicked file and uses its actual source domain", async () => {
+    const getMetadata = vi
+      .spyOn(client, "getFileMetadata")
+      .mockImplementation(async (fileIds) => ({
+        version: 1,
+        hydrus_version: 1,
+        metadata: fileIds.map((file_id) => ({
+          file_id,
+          hash: `hash-${file_id}`,
+          file_services: {
+            current:
+              vi.mocked(client.migrateFiles).mock.calls.length > 0
+                ? { work: {}, library: {} }
+                : { work: {} },
+          },
+        })),
+      }));
+    render(<PageView pageKey="test" />);
+    act(() => {
+      usePageStore.getState().actions.setSelectedFiles("test", [1, 3]);
+    });
+
+    const locations = openFileMenu(2).find(
+      (item) => item.id === "file-locations",
+    );
+    const move = locations?.items
+      ?.find((item) => item.id === "move")
+      ?.items?.find((item) => item.label === "from Work to Library");
+    expect(move).toBeDefined();
+    await act(async () => {
+      move?.onClick?.();
+    });
+    expect(screen.getByText("Move 1 file from Work to Library?")).toBeVisible();
+    expect(client.deleteFiles).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() =>
+      expect(client.deleteFiles).toHaveBeenCalledWith({
+        file_ids: [2],
+        file_service_key: "work",
+      }),
+    );
+    expect(client.migrateFiles).toHaveBeenCalledWith({
+      file_ids: [2],
+      file_service_key: "library",
+    });
+    expect(getMetadata).toHaveBeenCalledWith([2]);
+    expect(usePageStore.getState().selectedFilesByPage["test"]).toEqual([2]);
+  });
+
+  it("deletes from the named domain only and warns when files will go to trash", async () => {
+    vi.spyOn(client, "getFileMetadata").mockImplementation(async (fileIds) => ({
+      version: 1,
+      hydrus_version: 1,
+      metadata: fileIds.map((file_id) =>
+        withLocations({ file_id, hash: `hash-${file_id}` }),
+      ),
+    }));
+    render(<PageView pageKey="test" />);
+    act(() => {
+      usePageStore.getState().actions.setSelectedFiles("test", [1, 2, 3]);
+    });
+
+    const deleteFromLibrary = openFileMenu(1)
+      .find((item) => item.label === "Delete from")
+      ?.items?.find((item) => item.label === "Library (2)");
+    expect(deleteFromLibrary).toBeDefined();
+    await act(async () => {
+      deleteFromLibrary?.onClick?.();
+    });
+    expect(
+      screen.getByText("Delete 2 files from Library? 1 file will go to trash."),
+    ).toBeVisible();
+    expect(client.deleteFiles).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(client.deleteFiles).toHaveBeenCalledExactlyOnceWith({
+        file_ids: [1, 3],
+        file_service_key: "library",
+      }),
+    );
   });
 });

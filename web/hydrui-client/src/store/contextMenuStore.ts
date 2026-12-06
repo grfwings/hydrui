@@ -9,6 +9,8 @@ export interface MenuPosition {
 export interface MenuItem {
   id: string;
   label: string;
+  /** Shown as a hover tooltip. */
+  description?: string;
   icon?: ReactNode;
   disabled?: boolean;
   onClick?: () => void;

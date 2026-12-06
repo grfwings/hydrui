@@ -418,6 +418,11 @@ export interface AddFilesRequest {
   page_key: string;
 }
 
+// Migrate files to a local file domain
+export interface MigrateFilesRequest extends FilesParam {
+  file_service_key: string;
+}
+
 // Refresh page request
 export interface RefreshPageRequest {
   page_key: string;
