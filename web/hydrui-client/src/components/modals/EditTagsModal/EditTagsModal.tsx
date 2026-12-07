@@ -24,6 +24,7 @@ import "./index.css";
 
 interface EditTagsModalProps {
   files: FileMetadata[];
+  activeFileId: number;
   onClose: () => void;
 }
 
@@ -31,19 +32,30 @@ interface TagCount {
   value: string;
   count: number;
   total: number;
+  scopedToFocusedFile?: boolean;
 }
 
 interface PendingChange {
   tag: string;
   action: ContentUpdateAction;
   serviceKey: string;
+  // Undefined applies the change to all files in the modal; a file id applies
+  // it to that file only.
+  fileId?: number;
 }
 
 type TabType = "edit" | "autotag" | "summary";
 
-type TagMap = Map<string, { count: number; total: number }>;
+type TagMap = Map<
+  string,
+  { count: number; total: number; scopedToFocusedFile?: boolean }
+>;
 
-const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
+const EditTagsModal: React.FC<EditTagsModalProps> = ({
+  files,
+  activeFileId,
+  onClose,
+}) => {
   const services = useServices();
   const { refreshFileMetadata } = usePageActions();
   const {
@@ -174,10 +186,7 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
 
   useEffect(() => {
     // Make a deep copy of the initial counts
-    const countsByService: Record<
-      string,
-      Map<string, { count: number; total: number }>
-    > = {};
+    const countsByService: Record<string, TagMap> = {};
     for (const [serviceKey, counts] of Object.entries(initialCountsByService)) {
       countsByService[serviceKey] = new Map(counts);
     }
@@ -195,9 +204,30 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
         total: files.length,
       };
 
+      if (change.fileId === undefined) {
+        countsByService[change.serviceKey]?.set(change.tag, {
+          ...currentCount,
+          count: change.action === ContentUpdateAction.ADD ? files.length : 0,
+        });
+        continue;
+      }
+
+      if (change.action !== ContentUpdateAction.ADD) {
+        continue;
+      }
+
+      const file = files.find((f) => f.file_id === change.fileId);
+      const fileAlreadyHasTag = Boolean(
+        file?.tags?.[change.serviceKey]?.storage_tags?.[
+          ContentUpdateAction.ADD
+        ]?.includes(change.tag),
+      );
       countsByService[change.serviceKey]?.set(change.tag, {
         ...currentCount,
-        count: change.action === ContentUpdateAction.ADD ? files.length : 0,
+        count: fileAlreadyHasTag
+          ? currentCount.count
+          : Math.min(currentCount.count + 1, currentCount.total),
+        scopedToFocusedFile: true,
       });
     }
 
@@ -205,12 +235,17 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
     const sortedCounts: Record<string, TagCount[]> = {};
     for (const [serviceKey, counts] of Object.entries(countsByService)) {
       sortedCounts[serviceKey] = Array.from(counts.entries())
-        .map(([value, { count, total }]) => ({ value, count, total }))
+        .map(([value, { count, total, scopedToFocusedFile }]) => ({
+          value,
+          count,
+          total,
+          ...(scopedToFocusedFile ? { scopedToFocusedFile: true } : {}),
+        }))
         .sort((a, b) => b.count - a.count);
     }
 
     setTagCountsByService(sortedCounts);
-  }, [initialCountsByService, pendingChanges, files.length]);
+  }, [initialCountsByService, pendingChanges, files]);
 
   // Handle tag actions
   const handleAddTag = useCallback(
@@ -218,24 +253,46 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
       if (!activeServiceKey) return;
       if (tag.trim() === "") return;
       setPendingChanges((prev) => {
-        // If already pending, do nothing
+        // If this tag is only pending for the focused file, upgrade it to all files.
+        const scopedAddIndex = prev.findIndex(
+          (change) =>
+            change.tag === tag &&
+            change.serviceKey === activeServiceKey &&
+            change.action === ContentUpdateAction.ADD &&
+            change.fileId !== undefined,
+        );
+
+        if (scopedAddIndex >= 0) {
+          return [
+            ...prev.filter((_, i) => i !== scopedAddIndex),
+            {
+              tag,
+              action: ContentUpdateAction.ADD,
+              serviceKey: activeServiceKey,
+            },
+          ];
+        }
+
+        // If already pending for all files, do nothing
         if (
           prev.find(
             (change) =>
               change.tag === tag &&
               change.serviceKey === activeServiceKey &&
-              change.action === ContentUpdateAction.ADD,
+              change.action === ContentUpdateAction.ADD &&
+              change.fileId === undefined,
           )
         ) {
           return prev;
         }
 
-        // If already pending to remove, just remove that change
+        // If already pending to remove from all files, just remove that change
         const existingRemoveIndex = prev.findIndex(
           (change) =>
             change.tag === tag &&
             change.serviceKey === activeServiceKey &&
-            change.action === ContentUpdateAction.DELETE,
+            change.action === ContentUpdateAction.DELETE &&
+            change.fileId === undefined,
         );
 
         if (existingRemoveIndex >= 0) {
@@ -256,28 +313,74 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
     [activeServiceKey],
   );
 
-  const handleRemoveTag = useCallback(
+  const addTagToFocusedFile = useCallback(
     (tag: string) => {
       if (!activeServiceKey) return;
       setPendingChanges((prev) => {
-        // If already pending to remove, do nothing
+        // If already pending for the focused file, do nothing
         if (
           prev.find(
             (change) =>
               change.tag === tag &&
               change.serviceKey === activeServiceKey &&
-              change.action === ContentUpdateAction.DELETE,
+              change.action === ContentUpdateAction.ADD &&
+              change.fileId === activeFileId,
           )
         ) {
           return prev;
         }
 
-        // If already pending to add, just remove that change
+        return [
+          ...prev,
+          {
+            tag,
+            action: ContentUpdateAction.ADD,
+            serviceKey: activeServiceKey,
+            fileId: activeFileId,
+          },
+        ];
+      });
+    },
+    [activeFileId, activeServiceKey],
+  );
+
+  const handleRemoveTag = useCallback(
+    (tag: string) => {
+      if (!activeServiceKey) return;
+      setPendingChanges((prev) => {
+        // If already pending to remove from all files, do nothing
+        if (
+          prev.find(
+            (change) =>
+              change.tag === tag &&
+              change.serviceKey === activeServiceKey &&
+              change.action === ContentUpdateAction.DELETE &&
+              change.fileId === undefined,
+          )
+        ) {
+          return prev;
+        }
+
+        // If the tag is pending for the focused file, cancel that change.
+        const scopedAddIndex = prev.findIndex(
+          (change) =>
+            change.tag === tag &&
+            change.serviceKey === activeServiceKey &&
+            change.action === ContentUpdateAction.ADD &&
+            change.fileId !== undefined,
+        );
+
+        if (scopedAddIndex >= 0) {
+          return prev.filter((_, i) => i !== scopedAddIndex);
+        }
+
+        // If already pending to add to all files, just remove that change
         const existingAddIndex = prev.findIndex(
           (change) =>
             change.tag === tag &&
             change.serviceKey === activeServiceKey &&
-            change.action === ContentUpdateAction.ADD,
+            change.action === ContentUpdateAction.ADD &&
+            change.fileId === undefined,
         );
 
         if (existingAddIndex >= 0) {
@@ -323,15 +426,22 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
 
   // Get changes summary by service
   const changesByService = useMemo(() => {
-    const summary: Record<string, { adds: string[]; removes: string[] }> = {};
+    const summary: Record<
+      string,
+      { adds: string[]; scopedAdds: string[]; removes: string[] }
+    > = {};
 
     for (const change of pendingChanges) {
       if (!summary[change.serviceKey]) {
-        summary[change.serviceKey] = { adds: [], removes: [] };
+        summary[change.serviceKey] = { adds: [], scopedAdds: [], removes: [] };
       }
 
       if (change.action === ContentUpdateAction.ADD) {
-        summary[change.serviceKey]?.adds.push(change.tag);
+        if (change.fileId === undefined) {
+          summary[change.serviceKey]?.adds.push(change.tag);
+        } else {
+          summary[change.serviceKey]?.scopedAdds.push(change.tag);
+        }
       } else if (change.action === ContentUpdateAction.DELETE) {
         summary[change.serviceKey]?.removes.push(change.tag);
       }
@@ -351,23 +461,39 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
     setError(null);
 
     try {
-      // Group changes by service
-      const updates: TagUpdates = {};
+      const allFileIds = files.map((f) => f.file_id);
+      const allFileUpdates: TagUpdates = {};
+      const scopedUpdatesByFileId = new Map<number, TagUpdates>();
+
       for (const change of pendingChanges) {
+        let updates: TagUpdates;
+        if (change.fileId === undefined) {
+          updates = allFileUpdates;
+        } else {
+          let scopedUpdates = scopedUpdatesByFileId.get(change.fileId);
+          if (!scopedUpdates) {
+            scopedUpdates = {};
+            scopedUpdatesByFileId.set(change.fileId, scopedUpdates);
+          }
+          updates = scopedUpdates;
+        }
+
         const serviceUpdates = updates[change.serviceKey] || {};
         const actionUpdates = serviceUpdates[change.action] || [];
         serviceUpdates[change.action] = [...actionUpdates, change.tag];
         updates[change.serviceKey] = serviceUpdates;
       }
 
-      // Apply all changes at once
-      await client.editTags(
-        files.map((f) => f.file_id),
-        updates,
-      );
+      if (Object.keys(allFileUpdates).length > 0) {
+        await client.editTags(allFileIds, allFileUpdates);
+      }
+
+      for (const [fileId, updates] of scopedUpdatesByFileId) {
+        await client.editTags([fileId], updates);
+      }
 
       // Refresh metadata for all affected files
-      await refreshFileMetadata(files.map((f) => f.file_id));
+      await refreshFileMetadata(allFileIds);
 
       onClose();
     } catch (error) {
@@ -380,9 +506,9 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
   };
 
   const processAutotag = async () => {
-    // TODO: handle multiple images?
-    const file = files[0];
+    const file = files.find((f) => f.file_id === activeFileId);
     if (!file) {
+      addToast("Could not find the focused file for autotagging.", "error");
       return;
     }
     const toast = addToast(`Processing autotag request...`, "info", {
@@ -402,24 +528,34 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
         try {
           const result = await worker.processImage(effectiveThreshold, bitmap);
           const existingTags = new Set<string>();
-          let hasRating = false;
-          if (activeServiceKey && tagCountsByService[activeServiceKey]) {
-            for (const tag of tagCountsByService[activeServiceKey]) {
-              if (tag.value.startsWith("rating:")) {
-                hasRating = true;
-              }
-              if (tag.count === tag.total) {
-                existingTags.add(tag.value);
+          if (activeServiceKey) {
+            const storedTags =
+              file.tags?.[activeServiceKey]?.storage_tags?.[
+                ContentUpdateAction.ADD
+              ] ?? [];
+            for (const tag of storedTags) {
+              existingTags.add(tag);
+            }
+            for (const change of pendingChanges) {
+              if (
+                change.serviceKey === activeServiceKey &&
+                change.action === ContentUpdateAction.ADD &&
+                change.fileId === undefined
+              ) {
+                existingTags.add(change.tag);
               }
             }
           }
+          const hasRating = Array.from(existingTags).some((tag) =>
+            tag.startsWith("rating:"),
+          );
           for (const tag of result.tagResults) {
             if (tag.name.startsWith("rating:") && hasRating) {
               existing++;
               continue;
             }
             if (!existingTags.has(tag.name)) {
-              handleAddTag(tag.name);
+              addTagToFocusedFile(tag.name);
             } else {
               existing++;
             }
@@ -570,7 +706,14 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
                                 >
                                   <TagLabel tag={tag.value} />
                                   <div className="edit-tags-modal-tag-item-right">
-                                    <span className="edit-tags-modal-tag-count">
+                                    <span
+                                      className="edit-tags-modal-tag-count"
+                                      title={
+                                        tag.scopedToFocusedFile
+                                          ? "Added to the focused file only"
+                                          : undefined
+                                      }
+                                    >
                                       {tag.count}/{tag.total}
                                     </span>
                                     <div className="edit-tags-modal-tag-actions">
@@ -617,9 +760,9 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
                 <div className="edit-tags-modal-autotag-form">
                   <div className="edit-tags-modal-autotag-form-row">
                     <p>
-                      <b>Note:</b> Autotagging is experimental. If multiple
-                      files are selected, only one of them will be used for
-                      detection.
+                      <b>Note:</b> Autotagging is experimental. It analyses the
+                      focused file and adds the tags it finds to that file only.
+                      To autotag several files, use Batch Autotag.
                     </p>
                   </div>
                   {isServerMode &&
@@ -748,6 +891,23 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({ files, onClose }) => {
                                 </h4>
                                 <div className="edit-tags-modal-changes-list">
                                   {changes.adds.map((tag) => (
+                                    <div
+                                      key={tag}
+                                      className="edit-tags-modal-change-item-add"
+                                    >
+                                      <TagLabel tag={tag} />
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {changes.scopedAdds.length > 0 && (
+                              <div className="edit-tags-modal-changes-group">
+                                <h4 className="edit-tags-modal-changes-title edit-tags-modal-changes-title-add">
+                                  Adding to the focused file only:
+                                </h4>
+                                <div className="edit-tags-modal-changes-list">
+                                  {changes.scopedAdds.map((tag) => (
                                     <div
                                       key={tag}
                                       className="edit-tags-modal-change-item-add"

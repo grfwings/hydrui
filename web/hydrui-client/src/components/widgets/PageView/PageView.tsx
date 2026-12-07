@@ -233,6 +233,9 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     pageType: PageType;
   } | null>(null);
   const [tagEditFiles, setTagEditFiles] = useState<FileMetadata[]>([]);
+  const [tagEditActiveFileId, setTagEditActiveFileId] = useState<number | null>(
+    null,
+  );
   const [urlEditFiles, setUrlEditFiles] = useState<FileMetadata[]>([]);
   const [batchAutotagFiles, setBatchAutotagFiles] = useState<FileMetadata[]>(
     [],
@@ -1618,6 +1621,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
         label: "Edit Tags",
         icon: <TagIcon />,
         onClick: async () => {
+          setTagEditActiveFileId(fileId);
           setTagEditFiles(
             metadataLoadController
               ? await metadataLoadController.demandFetchMetadata(selectedFiles)
@@ -2558,9 +2562,10 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
         />
       )}
 
-      {showEditTagsModal && (
+      {showEditTagsModal && tagEditActiveFileId !== null && (
         <EditTagsModal
           files={tagEditFiles}
+          activeFileId={tagEditActiveFileId}
           onClose={() => setShowEditTagsModal(false)}
         />
       )}
