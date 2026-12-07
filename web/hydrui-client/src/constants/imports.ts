@@ -33,6 +33,10 @@ export const IMPORTER_PAGE_TYPES = new Set<number>([
 
 export const HYDRUI_RETRY_PAGE_PREFIX = "hydrui retries";
 
+// Hydrus Client API v93 introduced POST /manage_pages/new_page. (v94 fixed
+// creating a page of pages, which Hydrui does not offer.)
+export const NEW_PAGE_MIN_API_VERSION = 93;
+
 // Hydrus Client API v97 introduced POST /manage_pages/close_page.
 export const CLOSE_PAGE_MIN_API_VERSION = 97;
 

@@ -1,7 +1,13 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { FileMetadata, FileRelationshipPair, Page } from "@/api/types";
+import {
+  FileMetadata,
+  FileRelationshipPair,
+  NewPageRequest,
+  Page,
+} from "@/api/types";
+import { HydrusPageType } from "@/constants/imports";
 import { FileRelationship } from "@/constants/relationships";
 import { client, useApiStore } from "@/store/apiStore";
 import { useSearchStore } from "@/store/searchStore";
@@ -119,6 +125,13 @@ interface PageState extends PersistedState {
       pageKey: string,
       fallback: { pageKey: string; type: PageType } | null,
     ) => Promise<void>;
+    // Creates a real page in the Hydrus client, refreshes the page list, and
+    // makes the new page active. Throws if Hydrus does not create the page.
+    createHydrusPage: (options: {
+      pageType: HydrusPageType;
+      parentPageKey?: string;
+      fileServiceKey?: string;
+    }) => Promise<string>;
     setSelectedPageKeys: (keys: string[]) => void;
     addSelectedPageKey: (key: string) => void;
     removeSelectedPageKey: (key: string) => void;
@@ -986,6 +999,26 @@ export const usePageStore = create<PageState>()(
             }));
 
             await get().actions.fetchPages();
+          },
+
+          createHydrusPage: async (options) => {
+            const body: NewPageRequest = {
+              page_type: options.pageType,
+              focus_page: false,
+            };
+            if (options.parentPageKey !== undefined) {
+              body.page_of_pages_key = options.parentPageKey;
+            }
+            if (options.fileServiceKey !== undefined) {
+              body.file_service_key = options.fileServiceKey;
+            }
+
+            const created = await client.newPage(body);
+
+            await get().actions.fetchPages();
+            await get().actions.setPage(created.page_key, "hydrus");
+
+            return created.page_key;
           },
 
           updatePageContents: async (pageKey: string, type: PageType) => {

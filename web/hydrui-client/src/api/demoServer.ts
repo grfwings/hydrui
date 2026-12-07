@@ -38,7 +38,7 @@ interface DemoFile {
 type FullPage = Page & PageInfoResponse["page_info"];
 
 const DEMO_API_VERSION = {
-  version: 81,
+  version: 97,
   hydrus_version: 640,
 };
 
@@ -670,6 +670,25 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
         )
         .map(DemoServer.removeSubPageDetails),
     };
+  }
+
+  private static removePageFromTree(parent: Page, pageKey: string): boolean {
+    const pages = parent.pages ?? [];
+    const index = pages.findIndex((page) => page.page_key === pageKey);
+    if (index !== -1) {
+      pages.splice(index, 1);
+      return true;
+    }
+    return pages.some((page) => DemoServer.removePageFromTree(page, pageKey));
+  }
+
+  private static collectPageKeys(page: Page): string[] {
+    return [
+      page.page_key,
+      ...(page.pages ?? []).flatMap((child) =>
+        DemoServer.collectPageKeys(child),
+      ),
+    ];
   }
 
   private getFileTags(file: FileMetadata) {
@@ -1555,6 +1574,19 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
 
   private async newPage(body: Blob) {
     const request: NewPageRequest = JSON.parse(await body.text());
+    const parent = request.page_of_pages_key
+      ? this.pagesMap[request.page_of_pages_key]
+      : this.rootPage;
+    if (
+      !parent ||
+      (request.page_of_pages_key &&
+        parent.page_type !== HydrusPageType.PAGE_OF_PAGES)
+    ) {
+      return notFound(
+        `Did not find a page for "${request.page_of_pages_key}"!`,
+      );
+    }
+
     const pageKey = Math.random().toString(16).slice(2).padEnd(64, "0");
     const pageName = request.page_name || "new page";
     const created: FullPage = {
@@ -1564,6 +1596,8 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
       page_type: request.page_type,
       is_media_page: request.page_type !== HydrusPageType.PAGE_OF_PAGES,
       selected: Boolean(request.focus_page),
+      pages:
+        request.page_type === HydrusPageType.PAGE_OF_PAGES ? [] : undefined,
       management:
         request.page_type === HydrusPageType.URL_DOWNLOADER
           ? {
@@ -1587,7 +1621,7 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
       media: { num_files: 0, hash_ids: [] },
     };
     this.pagesMap[pageKey] = created;
-    this.rootPage.pages = [...(this.rootPage.pages ?? []), created];
+    parent.pages = [...(parent.pages ?? []), created];
     return jsonResponse({
       page_key: pageKey,
       page_type: request.page_type,
@@ -1597,13 +1631,15 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
 
   private async closePage(body: Blob) {
     const request: ClosePageRequest = JSON.parse(await body.text());
-    if (!this.pagesMap[request.page_key]) {
+    const page = this.pagesMap[request.page_key];
+    if (!page) {
       return notFound(`Could not find that page!`);
     }
-    delete this.pagesMap[request.page_key];
-    this.rootPage.pages = (this.rootPage.pages ?? []).filter(
-      (p) => p.page_key !== request.page_key,
-    );
+
+    DemoServer.removePageFromTree(this.rootPage, request.page_key);
+    for (const pageKey of DemoServer.collectPageKeys(page)) {
+      delete this.pagesMap[pageKey];
+    }
     return emptyResponse();
   }
 

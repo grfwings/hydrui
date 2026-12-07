@@ -9,6 +9,9 @@
   overflow-x: auto;
   border-bottom: 1px solid var(--color-gray-600);
   scrollbar-width: thin;
+  /* Keep an empty bar (an empty page of pages) tall enough to right-click
+     like a row with tabs. Matches .tab-item line-height plus vertical padding. */
+  min-height: 2.5rem;
 }
 
 .tab-bar::-webkit-scrollbar {
@@ -22,6 +25,7 @@
     scrollbar-width: none;
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
+    min-height: var(--touch-target, 44px);
   }
 
   .tab-bar::-webkit-scrollbar {

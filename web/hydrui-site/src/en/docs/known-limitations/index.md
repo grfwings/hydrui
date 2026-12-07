@@ -4,7 +4,7 @@ Hydrui has some limitations that may, at times, be counter-intuitive. Some of th
 
 - **Closing Hydrus pages requires Hydrus Client API v97 or newer.** Hydrui uses the Hydrus client's default confirmation rules: it asks before closing a downloader or importer that has import items, including one inside a page of pages. It also asks if it cannot check an import queue. Hydrui cannot read the desktop client's confirmation settings.
 
-- **Hydrui creates "virtual" pages that don't show up within the hydrus network for some operations** (e.g. finding similar files.) Hydrui does not otherwise create hydrus client pages from the tab bar.
+- **Hydrui creates "virtual" pages that don't show up within the hydrus network for some operations** (e.g. finding similar files.) You can still create real hydrus client pages from the tab bar: right-click it to create a file search or downloader page. This needs Hydrus Client API v93 or newer.
 
 - **Hydrui virtual pages are local-only and are lost if the `localStorage` is cleared.** It would be possible to resolve this, at least when using Hydrui Server.
 

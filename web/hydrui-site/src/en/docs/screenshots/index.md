@@ -36,7 +36,7 @@ Hydrui offers the ability to search for similar files. It uses the same search q
 
 [![Screenshot showing the "Find Similar" options in the file context menu.](/screenshots/10-find-similar.png)](/screenshots/10-find-similar.png)
 
-Many operations need to be able to open new pages, but it isn't possible to do this via the hydrus network client API yet. For now, Hydrui has virtual pages. These will be used to show things like job results, similarity search results, and so on.
+Hydrui can create real Hydrus pages from the tab bar's right-click menu. This needs Hydrus Client API v93 or newer. Some operations still use Hydrui-local virtual pages, such as job results and similarity search results.
 
 [![Screenshot showing a virtual tab opened off of a tag.](/screenshots/11-virtual-tabs.png)](/screenshots/11-virtual-tabs.png)
 

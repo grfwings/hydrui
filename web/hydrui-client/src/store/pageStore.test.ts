@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { HydrusPageType } from "@/constants/imports";
 import { FileRelationship } from "@/constants/relationships";
 import { SortFilesBy } from "@/constants/sort";
 
@@ -729,12 +730,10 @@ describe("pageStore closeHydrusPage", () => {
       .mockResolvedValue();
     usePageStore.setState({ activePageKey: "inbox", pageType: "hydrus" });
 
-    const closing = usePageStore
-      .getState()
-      .actions.closeHydrusPage("watcher", {
-        pageKey: "gallery",
-        type: "hydrus",
-      });
+    const closing = usePageStore.getState().actions.closeHydrusPage("watcher", {
+      pageKey: "gallery",
+      type: "hydrus",
+    });
 
     await vi.waitFor(() =>
       expect(usePageStore.getState().pages[1]?.pages).toEqual([
@@ -778,5 +777,105 @@ describe("pageStore closeHydrusPage", () => {
     expect(state.activePageKey).toBe("inbox");
     expect(state.pages).toEqual(pageTree);
     expect(state.selectedPageKeys).toEqual(["inbox"]);
+  });
+});
+
+describe("pageStore createHydrusPage", () => {
+  const pageTree = [
+    { name: "Inbox", page_key: "inbox", page_type: 6 },
+    {
+      name: "Downloads",
+      page_key: "downloads",
+      page_type: 10,
+      pages: [{ name: "Gallery", page_key: "gallery", page_type: 1 }],
+    },
+  ];
+
+  function pagesResponse(pages: typeof pageTree, version = 97) {
+    return {
+      version,
+      hydrus_version: 640,
+      pages: { name: "Root", page_key: "root", pages },
+    };
+  }
+
+  const createdPage = {
+    version: 97,
+    hydrus_version: 640,
+    page_key: "new-page",
+    page_type: HydrusPageType.FILE_SEARCH,
+    page_name: "New page",
+  };
+
+  beforeEach(() => {
+    resetPageStore();
+    usePageStore.setState({ pages: pageTree });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("asks Hydrus to create the page without changing desktop focus", async () => {
+    const newPage = vi.spyOn(client, "newPage").mockResolvedValue(createdPage);
+    vi.spyOn(usePageStore.getState().actions, "fetchPages").mockResolvedValue();
+    vi.spyOn(usePageStore.getState().actions, "setPage").mockResolvedValue();
+
+    await usePageStore.getState().actions.createHydrusPage({
+      pageType: HydrusPageType.FILE_SEARCH,
+      parentPageKey: "downloads",
+      fileServiceKey: "file-service-key",
+    });
+
+    expect(newPage).toHaveBeenCalledWith({
+      page_type: HydrusPageType.FILE_SEARCH,
+      page_of_pages_key: "downloads",
+      file_service_key: "file-service-key",
+      focus_page: false,
+    });
+  });
+
+  it("refreshes the page list and activates the created page", async () => {
+    vi.spyOn(client, "newPage").mockResolvedValue(createdPage);
+    const getPages = vi.spyOn(client, "getPages").mockResolvedValue(
+      pagesResponse([
+        ...pageTree,
+        {
+          name: "New page",
+          page_key: "new-page",
+          page_type: HydrusPageType.FILE_SEARCH,
+        },
+      ] as typeof pageTree),
+    );
+    vi.spyOn(client, "getPageInfo").mockResolvedValue(
+      pageInfoResponse("new-page", []),
+    );
+
+    const key = await usePageStore.getState().actions.createHydrusPage({
+      pageType: HydrusPageType.FILE_SEARCH,
+    });
+
+    const state = usePageStore.getState();
+    expect(key).toBe("new-page");
+    expect(getPages).toHaveBeenCalled();
+    expect(state.activePageKey).toBe("new-page");
+    expect(state.pageType).toBe("hydrus");
+  });
+
+  it("leaves the page list and active page unchanged when Hydrus rejects", async () => {
+    vi.spyOn(client, "newPage").mockRejectedValue(new Error("404"));
+    const getPages = vi.spyOn(client, "getPages");
+    usePageStore.setState({ activePageKey: "inbox", pageType: "hydrus" });
+
+    await expect(
+      usePageStore.getState().actions.createHydrusPage({
+        pageType: HydrusPageType.FILE_SEARCH,
+      }),
+    ).rejects.toThrow("404");
+
+    const state = usePageStore.getState();
+    expect(getPages).not.toHaveBeenCalled();
+    expect(state.activePageKey).toBe("inbox");
+    expect(state.pages).toEqual(pageTree);
   });
 });

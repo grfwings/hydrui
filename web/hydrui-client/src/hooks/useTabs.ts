@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { Page } from "@/api/types";
+import { HydrusPageType } from "@/constants/imports";
 
 import { usePageStore } from "../store/pageStore";
 import { SEARCH_PAGE_KEY } from "../store/pageStore";
@@ -10,6 +11,7 @@ export interface Tab {
   name: string;
   type: "search" | "hydrus" | "virtual";
   closeable: boolean;
+  isGroup: boolean;
   tabs: Tab[];
 }
 
@@ -42,6 +44,7 @@ function hydrusPageToTab(page: Page): Tab {
     name: page.name,
     type: "hydrus" as const,
     closeable: true,
+    isGroup: page.page_type === HydrusPageType.PAGE_OF_PAGES,
     tabs: (page.pages ?? []).map(hydrusPageToTab),
   };
 }
@@ -57,6 +60,7 @@ export function useTabs(): Tab[] {
         name: "Search",
         type: "search",
         closeable: false,
+        isGroup: false,
         tabs: [],
       },
       // Hydrus pages
@@ -67,6 +71,7 @@ export function useTabs(): Tab[] {
         name: virtualPages[key]?.name ?? "",
         type: "virtual" as const,
         closeable: true,
+        isGroup: false,
         tabs: [],
       })),
     ];
