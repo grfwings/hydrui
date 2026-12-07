@@ -269,4 +269,36 @@ describe("demo page management", () => {
       child.page_key,
     );
   });
+
+  it("fills a new file search page with the demo's search results", async () => {
+    const server = new DemoServer();
+    const response = await post(server, "/manage_pages/new_page", {
+      page_type: HydrusPageType.FILE_SEARCH,
+      page_name: "Search",
+      tags: ["system:has audio"],
+      focus_page: false,
+    });
+    const created = (await response.json()) as DemoPage;
+
+    const infoResponse = await server.handle(
+      new Request(
+        `http://localhost/manage_pages/get_page_info?page_key=${created.page_key}`,
+      ),
+      new Blob(),
+    );
+    const info = (await infoResponse.json()) as {
+      page_info: { media: { num_files: number; hash_ids: number[] } };
+    };
+
+    expect(info.page_info.media).toEqual({ num_files: 1, hash_ids: [2] });
+  });
+
+  it("acknowledges refresh_page and leaves the page ready", async () => {
+    const server = new DemoServer();
+    const response = await post(server, "/manage_pages/refresh_page", {
+      page_key: "any-page",
+    });
+
+    expect(response.status).toBe(204);
+  });
 });

@@ -862,6 +862,84 @@ describe("pageStore createHydrusPage", () => {
     expect(state.pageType).toBe("hydrus");
   });
 
+  it("sends the page name and search tags, trimming the name", async () => {
+    const newPage = vi.spyOn(client, "newPage").mockResolvedValue(createdPage);
+    vi.spyOn(usePageStore.getState().actions, "fetchPages").mockResolvedValue();
+    vi.spyOn(usePageStore.getState().actions, "setPage").mockResolvedValue();
+    vi.spyOn(
+      usePageStore.getState().actions,
+      "refreshPage",
+    ).mockResolvedValue();
+
+    await usePageStore.getState().actions.createHydrusPage({
+      pageType: HydrusPageType.FILE_SEARCH,
+      fileServiceKey: "file-service-key",
+      pageName: "  My Search  ",
+      tags: ["system:inbox", "solo"],
+    });
+
+    expect(newPage).toHaveBeenCalledWith({
+      page_type: HydrusPageType.FILE_SEARCH,
+      file_service_key: "file-service-key",
+      page_name: "My Search",
+      tags: ["system:inbox", "solo"],
+      focus_page: false,
+    });
+  });
+
+  it("does not send an empty page name", async () => {
+    const newPage = vi.spyOn(client, "newPage").mockResolvedValue(createdPage);
+    vi.spyOn(usePageStore.getState().actions, "fetchPages").mockResolvedValue();
+    vi.spyOn(usePageStore.getState().actions, "setPage").mockResolvedValue();
+
+    await usePageStore.getState().actions.createHydrusPage({
+      pageType: HydrusPageType.FILE_SEARCH,
+      pageName: "   ",
+    });
+
+    expect(newPage.mock.calls[0]?.[0]).not.toHaveProperty("page_name");
+  });
+
+  it("refreshes a new file search page so its first search runs", async () => {
+    vi.spyOn(client, "newPage").mockResolvedValue(createdPage);
+    vi.spyOn(usePageStore.getState().actions, "fetchPages").mockResolvedValue();
+    const setPage = vi
+      .spyOn(usePageStore.getState().actions, "setPage")
+      .mockResolvedValue();
+    const refreshPage = vi
+      .spyOn(usePageStore.getState().actions, "refreshPage")
+      .mockResolvedValue();
+
+    await usePageStore.getState().actions.createHydrusPage({
+      pageType: HydrusPageType.FILE_SEARCH,
+      tags: ["system:everything"],
+    });
+
+    expect(refreshPage).toHaveBeenCalledWith("new-page", "hydrus");
+    expect(setPage.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
+      refreshPage.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("does not refresh downloader pages", async () => {
+    vi.spyOn(client, "newPage").mockResolvedValue({
+      ...createdPage,
+      page_type: HydrusPageType.URL_DOWNLOADER,
+    });
+    vi.spyOn(usePageStore.getState().actions, "fetchPages").mockResolvedValue();
+    vi.spyOn(usePageStore.getState().actions, "setPage").mockResolvedValue();
+    const refreshPage = vi
+      .spyOn(usePageStore.getState().actions, "refreshPage")
+      .mockResolvedValue();
+
+    await usePageStore.getState().actions.createHydrusPage({
+      pageType: HydrusPageType.URL_DOWNLOADER,
+      pageName: "Downloads",
+    });
+
+    expect(refreshPage).not.toHaveBeenCalled();
+  });
+
   it("leaves the page list and active page unchanged when Hydrus rejects", async () => {
     vi.spyOn(client, "newPage").mockRejectedValue(new Error("404"));
     const getPages = vi.spyOn(client, "getPages");

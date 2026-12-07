@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { Page } from "@/api/types";
 import ConfirmModal from "@/components/modals/ConfirmModal/ConfirmModal";
+import NewPageModal from "@/components/modals/NewPageModal/NewPageModal";
 import PageView from "@/components/widgets/PageView/PageView";
 import {
   CLOSE_PAGE_MIN_API_VERSION,
@@ -77,6 +78,21 @@ type PendingClose =
       fallback: { pageKey: string; type: Tab["type"] };
     };
 
+function newPageModalTitle(pageType: HydrusPageType): string {
+  switch (pageType) {
+    case HydrusPageType.FILE_SEARCH:
+      return "New File Search Page";
+    case HydrusPageType.URL_DOWNLOADER:
+      return "New URL Downloader Page";
+    case HydrusPageType.THREAD_WATCHER:
+      return "New Watcher Page";
+    case HydrusPageType.GALLERY_DOWNLOADER:
+      return "New Gallery Downloader Page";
+    default:
+      return "New Page";
+  }
+}
+
 interface TabRowProps {
   tabs: Tab[];
   // The Hydrus page-of-pages that owns this row, if any.
@@ -111,6 +127,8 @@ const TabRow: React.FC<TabRowProps> = ({ tabs, parentPageKey }) => {
     resolveActiveTabIndex(tabs, activePageKey, -1),
   );
   const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
+  const [pendingNewPage, setPendingNewPage] =
+    useState<CreatePageOptions | null>(null);
   const [closingHydrusTab, setClosingHydrusTab] = useState(false);
   const tabBarRef = useRef<HTMLDivElement>(null);
 
@@ -382,7 +400,11 @@ const TabRow: React.FC<TabRowProps> = ({ tabs, parentPageKey }) => {
     }
   };
 
-  const createPage = (options: CreatePageOptions) => {
+  const submitNewPage = (
+    options: CreatePageOptions,
+    pageName?: string,
+    tags?: string[],
+  ) => {
     void createHydrusPage({
       pageType: options.pageType,
       ...(options.parentPageKey !== undefined
@@ -391,11 +413,41 @@ const TabRow: React.FC<TabRowProps> = ({ tabs, parentPageKey }) => {
       ...(options.fileServiceKey !== undefined
         ? { fileServiceKey: options.fileServiceKey }
         : {}),
+      ...(pageName !== undefined ? { pageName } : {}),
+      ...(tags !== undefined ? { tags } : {}),
     }).catch((error) => {
       console.error("Failed to create Hydrus page:", error);
       addToast("Failed to create a Hydrus page.", "error");
     });
   };
+
+  const createPage = (options: CreatePageOptions) => {
+    // Hydrus ignores page_name for the Simple Downloader, so a dialog would
+    // only ask for a name that goes nowhere.
+    if (options.pageType === HydrusPageType.SIMPLE_DOWNLOADER) {
+      submitNewPage(options);
+      return;
+    }
+    setPendingNewPage(options);
+  };
+
+  const handleCreatePage = (values: { pageName: string; tags: string[] }) => {
+    const options = pendingNewPage;
+    if (!options) {
+      return;
+    }
+    setPendingNewPage(null);
+    submitNewPage(
+      options,
+      values.pageName,
+      options.pageType === HydrusPageType.FILE_SEARCH ? values.tags : undefined,
+    );
+  };
+
+  const pendingServiceName =
+    pendingNewPage?.fileServiceKey !== undefined
+      ? services[pendingNewPage.fileServiceKey]?.name
+      : undefined;
 
   const buildMenu = (tabIndex: number) =>
     buildTabMenu({
@@ -629,6 +681,20 @@ const TabRow: React.FC<TabRowProps> = ({ tabs, parentPageKey }) => {
             setPendingClose(null);
             void closePages(targets, fallback);
           }}
+        />
+      )}
+      {pendingNewPage && (
+        <NewPageModal
+          title={newPageModalTitle(pendingNewPage.pageType)}
+          requireSearch={pendingNewPage.pageType === HydrusPageType.FILE_SEARCH}
+          description={
+            pendingNewPage.pageType === HydrusPageType.FILE_SEARCH &&
+            pendingServiceName
+              ? `Search in "${pendingServiceName}". Hydrui can't change this page's search later.`
+              : undefined
+          }
+          onCancel={() => setPendingNewPage(null)}
+          onCreate={handleCreatePage}
         />
       )}
     </div>

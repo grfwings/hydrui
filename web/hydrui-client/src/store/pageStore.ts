@@ -131,6 +131,8 @@ interface PageState extends PersistedState {
       pageType: HydrusPageType;
       parentPageKey?: string;
       fileServiceKey?: string;
+      pageName?: string;
+      tags?: string[];
     }) => Promise<string>;
     setSelectedPageKeys: (keys: string[]) => void;
     addSelectedPageKey: (key: string) => void;
@@ -1012,11 +1014,32 @@ export const usePageStore = create<PageState>()(
             if (options.fileServiceKey !== undefined) {
               body.file_service_key = options.fileServiceKey;
             }
+            const pageName = options.pageName?.trim();
+            if (pageName) {
+              body.page_name = pageName;
+            }
+            if (options.tags && options.tags.length > 0) {
+              body.tags = options.tags;
+            }
 
             const created = await client.newPage(body);
 
             await get().actions.fetchPages();
             await get().actions.setPage(created.page_key, "hydrus");
+
+            if (
+              options.pageType === HydrusPageType.FILE_SEARCH &&
+              body.tags !== undefined
+            ) {
+              // Hydrus starts a new file search page's first search
+              // asynchronously, two Qt event-loop hops after new_page returns.
+              // Right after creation the page therefore reports state 0
+              // ("ready") with no files, which would look like a permanently
+              // empty page. refresh_page runs the query synchronously and sets
+              // page_state to 2 ("searching") before it returns, so waiting for
+              // the page to become ready again reflects the real search.
+              await get().actions.refreshPage(created.page_key, "hydrus");
+            }
 
             return created.page_key;
           },

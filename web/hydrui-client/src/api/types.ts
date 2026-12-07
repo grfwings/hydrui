@@ -364,6 +364,7 @@ export interface NewPageRequest {
   page_of_pages_key?: string;
   file_service_key?: string;
   focus_page?: boolean;
+  tags?: string[];
   urls?: string[];
   url?: string;
 }

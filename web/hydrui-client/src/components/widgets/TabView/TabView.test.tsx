@@ -353,7 +353,7 @@ describe("TabView tab bar context menu", () => {
     ]);
   });
 
-  it("creates a URL downloader from New Page › Download › URLs", async () => {
+  it("opens a dialog and creates a URL downloader from New Page › Download › URLs", async () => {
     const createHydrusPage = vi
       .spyOn(usePageStore.getState().actions, "createHydrusPage")
       .mockResolvedValue("new-page-key");
@@ -371,10 +371,66 @@ describe("TabView tab bar context menu", () => {
       urls.onClick?.();
     });
 
+    expect(createHydrusPage).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("New URL Downloader Page"),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "My URLs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Page" }));
+
     expect(createHydrusPage).toHaveBeenCalledWith({
       pageType: HydrusPageType.URL_DOWNLOADER,
-      parentPageKey: undefined,
+      pageName: "My URLs",
     });
+  });
+
+  it("creates a Simple Downloader immediately without a dialog", async () => {
+    const createHydrusPage = vi
+      .spyOn(usePageStore.getState().actions, "createHydrusPage")
+      .mockResolvedValue("new-page-key");
+    renderTabView(93);
+
+    const simple = findItem(
+      submenu(submenu(openBarMenu(), "new-page"), "new-page-download"),
+      "new-page-download-simple",
+    );
+
+    await act(async () => {
+      simple.onClick?.();
+    });
+
+    expect(createHydrusPage).toHaveBeenCalledWith({
+      pageType: HydrusPageType.SIMPLE_DOWNLOADER,
+    });
+    expect(
+      screen.queryByRole("button", { name: "Create Page" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("creates nothing when the new page dialog is cancelled", async () => {
+    const createHydrusPage = vi
+      .spyOn(usePageStore.getState().actions, "createHydrusPage")
+      .mockResolvedValue("new-page-key");
+    renderTabView(93);
+
+    const urls = findItem(
+      submenu(submenu(openBarMenu(), "new-page"), "new-page-download"),
+      "new-page-download-urls",
+    );
+    await act(async () => {
+      urls.onClick?.();
+    });
+
+    expect(
+      await screen.findByText("New URL Downloader Page"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(createHydrusPage).not.toHaveBeenCalled();
+    expect(screen.queryByText("New URL Downloader Page")).toBeNull();
   });
 
   it("creates pages inside the owning group from a nested row", async () => {
@@ -399,13 +455,24 @@ describe("TabView tab bar context menu", () => {
       urls.onClick?.();
     });
 
+    expect(createHydrusPage).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("New URL Downloader Page"),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Nested URLs" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Page" }));
+
     expect(createHydrusPage).toHaveBeenCalledWith({
       pageType: HydrusPageType.URL_DOWNLOADER,
       parentPageKey: "folder",
+      pageName: "Nested URLs",
     });
   });
 
-  it("lists file services in the Hydrus order and passes the service key", async () => {
+  it("lists file services in the Hydrus order and passes the service key and search", async () => {
     useServicesStore.setState({
       services: {
         "local-b": service("Beta", ServiceType.LOCAL_FILE_DOMAIN),
@@ -439,10 +506,27 @@ describe("TabView tab bar context menu", () => {
       findItem(fileSearchItems, "new-page-file-search-local-a").onClick?.();
     });
 
+    expect(createHydrusPage).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        `Search in "Alpha". Hydrui can't change this page's search later.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create Page" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Alpha inbox" },
+    });
+    const searchInput = screen.getByPlaceholderText("Search tags...");
+    fireEvent.change(searchInput, { target: { value: "system:inbox" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Create Page" }));
+
     expect(createHydrusPage).toHaveBeenCalledWith({
       pageType: HydrusPageType.FILE_SEARCH,
-      parentPageKey: undefined,
       fileServiceKey: "local-a",
+      pageName: "Alpha inbox",
+      tags: ["system:inbox"],
     });
   });
 
@@ -479,6 +563,7 @@ describe("TabView tab bar context menu", () => {
     await act(async () => {
       urls.onClick?.();
     });
+    fireEvent.click(screen.getByRole("button", { name: "Create Page" }));
 
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(

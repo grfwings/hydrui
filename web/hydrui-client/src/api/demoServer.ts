@@ -995,6 +995,11 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
   }
 
   private async searchFiles(params: URLSearchParams) {
+    const tags = this.jsonArrayParam(params, "tags") ?? [];
+    return jsonResponse({ file_ids: this.searchFileIds(tags) });
+  }
+
+  private searchFileIds(rawTags: unknown[]): number[] {
     const re = {
       duration:
         /^system:duration\s*([<>~=]+|\sis\s)\s*(\d+(?:\.\d+)?)\s*([a-z]+)$/,
@@ -1011,10 +1016,7 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
       numNotes: /^system:num notes\s*([<>~=]+|\sis\s)\s*(\d+)$/,
       limit: /^system:limit\s*(?:=|\sis\s)\s*(\d+)$/,
     };
-    const tags = new Set(this.jsonArrayParam(params, "tags")?.map(String));
-    if (!tags) {
-      throw badRequest('The required parameter "search" was missing!');
-    }
+    const tags = new Set(rawTags.map(String));
     let limit: number | undefined = undefined;
     let match: RegExpMatchArray | null = null;
     const include: Array<(f: FileMetadata) => boolean> = [];
@@ -1181,7 +1183,7 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
         file_ids.push(file.file_id);
       }
     }
-    return jsonResponse({ file_ids });
+    return file_ids;
   }
 
   private cmpOp(
@@ -1620,6 +1622,14 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
           : {},
       media: { num_files: 0, hash_ids: [] },
     };
+    if (
+      request.page_type === HydrusPageType.FILE_SEARCH &&
+      request.tags &&
+      request.tags.length > 0
+    ) {
+      const fileIds = this.searchFileIds(request.tags);
+      created.media = { num_files: fileIds.length, hash_ids: fileIds };
+    }
     this.pagesMap[pageKey] = created;
     parent.pages = [...(parent.pages ?? []), created];
     return jsonResponse({

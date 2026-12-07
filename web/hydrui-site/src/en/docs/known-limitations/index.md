@@ -6,6 +6,8 @@ Hydrui has some limitations that may, at times, be counter-intuitive. Some of th
 
 - **Hydrui creates "virtual" pages that don't show up within the hydrus network for some operations** (e.g. finding similar files.) You can still create real hydrus client pages from the tab bar: right-click it to create a file search or downloader page. This needs Hydrus Client API v93 or newer.
 
+- **A Hydrus page's name and a file search page's search can only be set when the page is created.** The Hydrus Client API cannot change either one afterwards. Hydrui therefore asks for a name when you create a page from the tab bar, and for the search when you create a file search page. The Simple Downloader takes no name.
+
 - **Hydrui virtual pages are local-only and are lost if the `localStorage` is cleared.** It would be possible to resolve this, at least when using Hydrui Server.
 
 - **Hydrui can not remove files from hydrus client pages.** This is an API limitation.

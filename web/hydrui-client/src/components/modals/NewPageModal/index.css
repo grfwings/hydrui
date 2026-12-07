@@ -1,0 +1,90 @@
+@import "../modal-shared.css";
+
+.new-page-modal-container {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  overflow-y: auto;
+}
+
+.new-page-modal-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 1rem;
+}
+
+.new-page-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.new-page-modal-content {
+  position: relative;
+  background-color: var(--color-gray-800);
+  border-radius: var(--radius-lg);
+  max-width: var(--container-md);
+  width: 100%;
+}
+
+.new-page-modal-header {
+  padding: 1rem;
+  border-bottom: 1px solid var(--color-gray-700);
+}
+
+.new-page-modal-title {
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.new-page-modal-body {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.new-page-modal-description {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-gray-300);
+}
+
+.new-page-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--color-gray-300);
+}
+
+.new-page-modal-input {
+  padding: 0.5rem;
+  background-color: var(--color-gray-700);
+  border: 1px solid var(--color-gray-600);
+  border-radius: 0.25rem;
+  color: var(--color-white);
+  font-size: 0.875rem;
+}
+
+.new-page-modal-input:focus {
+  outline: 2px solid var(--color-blue-400);
+  outline-offset: 2px;
+}
+
+.new-page-modal-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-gray-400);
+}
+
+.new-page-modal-footer {
+  padding: 1rem;
+  border-top: 1px solid var(--color-gray-700);
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
