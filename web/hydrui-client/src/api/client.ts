@@ -70,6 +70,11 @@ const createDemoBackend = isDemoMode
 
 type NoParams = Record<string, never>;
 
+// Hydrus sends "Cache-Control: max-age=4" with every Client API response that
+// has a body. API calls read live client state, so a cached response could
+// show pages, files or metadata from before a change Hydrui just made.
+const API_CACHE_MODE: RequestCache = "no-store";
+
 interface RequestOptions<Params, Request> {
   body?: Request | undefined;
   params?: Params | undefined;
@@ -219,6 +224,7 @@ export class HydrusClient {
     // Prepare fetch options
     const options: HttpRequestOptions = {
       method,
+      cache: API_CACHE_MODE,
       headers: {
         "Content-Type": "application/json",
         "Hydrus-Client-API-Access-Key": this.apiKey,
@@ -267,6 +273,7 @@ export class HydrusClient {
         `${this.baseUrl}/verify_access_key`,
         {
           method: "GET",
+          cache: API_CACHE_MODE,
           headers: {
             "Hydrus-Client-API-Access-Key": key,
           },

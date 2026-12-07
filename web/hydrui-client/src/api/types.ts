@@ -603,6 +603,7 @@ export interface UndeleteFilesRequest extends FilesParam, FileDomainParam {}
 
 export interface HttpRequestOptions {
   body?: Blob | string | null;
+  cache?: RequestCache;
   credentials?: RequestCredentials;
   headers?: HeadersInit;
   method?: string;
