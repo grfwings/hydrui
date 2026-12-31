@@ -194,9 +194,10 @@ export function getEdgeScrollSpeed(
  * to its pre-gesture state.
  *
  * Painting starts once the pointer moves past `moveThreshold`, blocks the
- * gesture's native touch scrolling, and auto-scrolls the grid while the finger
- * rests near an edge. Releasing ends painting but keeps selection mode; taps
- * and mouse drag selection are unaffected.
+ * gesture's native touch scrolling from the moment the long press arms, and
+ * auto-scrolls the grid while the finger rests near an edge. Releasing ends
+ * painting but keeps selection mode; taps and mouse drag selection are
+ * unaffected.
  */
 export default function useTouchDragSelect({
   pageKey,
@@ -208,6 +209,16 @@ export default function useTouchDragSelect({
   edgeMaxSpeed = TOUCH_DRAG_EDGE_MAX_SPEED,
 }: TouchDragSelectOptions): TouchDragSelectApi {
   const [gesture, setGesture] = useState<ActiveGesture | null>(null);
+  /**
+   * The armed long-press gesture. Kept in a ref so the persistent touchmove
+   * blocker (registered before any touch starts) can see it synchronously.
+   */
+  const activeGestureRef = useRef<ActiveGesture | null>(null);
+  /**
+   * Ends the armed gesture from outside the gesture effect, as a safety net
+   * for touch endings that arrive without their matching pointer event.
+   */
+  const finishActiveGestureRef = useRef<(() => void) | null>(null);
 
   const canPaintRef = useRef<(() => boolean) | undefined>(canPaint);
   canPaintRef.current = canPaint;
@@ -248,14 +259,29 @@ export default function useTouchDragSelect({
       const baseIndices = [...baseIndexSet].sort((a, b) => a - b);
       const selects = !baseIndexSet.has(anchorIndex);
 
-      setGesture({
+      const nextGesture: ActiveGesture = {
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
         anchorIndex,
         baseIndices,
         selects,
-      });
+      };
+      activeGestureRef.current = nextGesture;
+      setGesture(nextGesture);
+
+      // Capture the pointer on the scroll container rather than leaving it
+      // implicitly captured by the thumbnail. In the virtual viewport the
+      // pressed thumbnail can unmount while auto-scrolling across screenfuls;
+      // losing that implicit capture would abort the drag.
+      const grid = gridRef.current;
+      if (grid && typeof grid.setPointerCapture === "function") {
+        try {
+          grid.setPointerCapture(event.pointerId);
+        } catch {
+          // Synthetic or already-ended pointers cannot be captured.
+        }
+      }
 
       // Apply the single-cell range at press time. A selected anchor is
       // removed immediately, which matches a tap; an unselected anchor is
@@ -272,20 +298,76 @@ export default function useTouchDragSelect({
         offerRestore: false,
       });
     },
-    [canPaintNow, pageKey],
+    [canPaintNow, gridRef, pageKey],
   );
+
+  // A touchmove listener registered after touchstart is too late on iOS
+  // Safari: the browser has already classified the gesture as a native pan and
+  // may mark touchmove non-cancelable or fire pointercancel before our drag
+  // can paint. Keep a non-passive listener on the grid itself for the
+  // component's lifetime so it is present before every touch begins without
+  // affecting scrolling elsewhere in the app. Only block scrolling while a
+  // long-press drag gesture is armed; normal one-finger scrolling on the grid
+  // never has an active gesture and is untouched.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) {
+      return;
+    }
+
+    const preventTouchScroll = (event: TouchEvent) => {
+      if (!activeGestureRef.current) {
+        return;
+      }
+      // Block native scrolling from the first move after the long press, not
+      // only once painting passes the move threshold. Otherwise the browser
+      // can take over the gesture and cancel the pointer before the custom
+      // drag and edge auto-scroll get a chance to run.
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+    };
+
+    // Safety net: if the touch ends or is cancelled without a matching
+    // pointerup/pointercancel, release the gesture so the scroll blocker can
+    // never remain armed and block the next normal scroll.
+    const handleTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length === 0) {
+        finishActiveGestureRef.current?.();
+      }
+    };
+    const handleTouchCancel = () => {
+      finishActiveGestureRef.current?.();
+    };
+
+    grid.addEventListener("touchmove", preventTouchScroll, {
+      passive: false,
+      capture: true,
+    });
+    grid.addEventListener("touchend", handleTouchEnd);
+    grid.addEventListener("touchcancel", handleTouchCancel);
+    return () => {
+      grid.removeEventListener("touchmove", preventTouchScroll, {
+        capture: true,
+      });
+      grid.removeEventListener("touchend", handleTouchEnd);
+      grid.removeEventListener("touchcancel", handleTouchCancel);
+    };
+  }, [gridRef]);
 
   useEffect(() => {
     if (!gesture) {
       return;
     }
 
+    activeGestureRef.current = gesture;
+    const grid = gridRef.current;
+
     let painting = false;
     let lastX = gesture.startX;
     let lastY = gesture.startY;
     let lastActiveIndex: number | null = null;
     let frameId: number | null = null;
-    let blockingTouchMove = false;
 
     const paintAt = (clientX: number, clientY: number) => {
       if (!canPaintNow()) {
@@ -337,35 +419,6 @@ export default function useTouchDragSelect({
       }
     };
 
-    // The browser decides whether a touch gesture may scroll before it
-    // dispatches `touchmove`, and a listener registered after that point sees
-    // a non-cancelable event. Register the blocker as soon as the long press
-    // arms, but only call preventDefault once painting has actually started so
-    // a long press that ends without movement keeps native behaviour.
-    const preventTouchScroll = (event: TouchEvent) => {
-      if (painting && event.cancelable) {
-        event.preventDefault();
-      }
-    };
-
-    const attachTouchMoveBlocker = () => {
-      if (blockingTouchMove) {
-        return;
-      }
-      blockingTouchMove = true;
-      window.addEventListener("touchmove", preventTouchScroll, {
-        passive: false,
-      });
-    };
-
-    const detachTouchMoveBlocker = () => {
-      if (!blockingTouchMove) {
-        return;
-      }
-      blockingTouchMove = false;
-      window.removeEventListener("touchmove", preventTouchScroll);
-    };
-
     const autoScrollTick = () => {
       frameId = null;
 
@@ -387,19 +440,23 @@ export default function useTouchDragSelect({
       }
 
       const maxScrollTop = Math.max(0, grid.scrollHeight - grid.clientHeight);
+      if (maxScrollTop <= 0) {
+        return;
+      }
       const nextScrollTop = Math.min(
         maxScrollTop,
         Math.max(0, grid.scrollTop + speed),
       );
 
-      // At an edge there is nowhere left to scroll; wait for the next move.
-      if (nextScrollTop === grid.scrollTop) {
-        return;
+      if (nextScrollTop !== grid.scrollTop) {
+        grid.scrollTop = nextScrollTop;
+        // Rows that scrolled under the stationary finger join the range.
+        paintAt(lastX, lastY);
       }
 
-      grid.scrollTop = nextScrollTop;
-      // Rows that scrolled under the stationary finger join the range.
-      paintAt(lastX, lastY);
+      // Keep ticking while the finger stays in the edge zone. The scrollable
+      // height can grow as rows render/virtualize, and the drag should resume
+      // without requiring the finger to move again.
       frameId = requestAnimationFrame(autoScrollTick);
     };
 
@@ -410,6 +467,9 @@ export default function useTouchDragSelect({
 
       const grid = gridRef.current;
       if (!grid) {
+        return;
+      }
+      if (grid.scrollHeight - grid.clientHeight <= 0) {
         return;
       }
 
@@ -450,12 +510,49 @@ export default function useTouchDragSelect({
       maybeAutoScroll();
     };
 
+    const handleLostPointerCapture = (event: PointerEvent) => {
+      if (event.pointerId !== gesture.pointerId) {
+        return;
+      }
+      // The pointer was explicitly captured on the grid so losing that capture
+      // means the gesture cannot receive any more moves. Ignore capture loss
+      // from a thumbnail: that can happen merely because the virtualized
+      // anchor unmounted while the drag is still active on the grid.
+      if (event.target !== grid) {
+        return;
+      }
+      finish();
+    };
+
     const stop = () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerCancel);
-      window.removeEventListener("lostpointercapture", handlePointerCancel);
-      detachTouchMoveBlocker();
+      if (grid) {
+        grid.removeEventListener(
+          "lostpointercapture",
+          handleLostPointerCapture,
+        );
+      }
+      if (finishActiveGestureRef.current === finish) {
+        finishActiveGestureRef.current = null;
+      }
+      if (activeGestureRef.current === gesture) {
+        activeGestureRef.current = null;
+      }
+      if (
+        grid &&
+        typeof grid.hasPointerCapture === "function" &&
+        typeof grid.releasePointerCapture === "function"
+      ) {
+        try {
+          if (grid.hasPointerCapture(gesture.pointerId)) {
+            grid.releasePointerCapture(gesture.pointerId);
+          }
+        } catch {
+          // The pointer may already be gone.
+        }
+      }
       if (frameId !== null) {
         cancelAnimationFrame(frameId);
         frameId = null;
@@ -482,11 +579,13 @@ export default function useTouchDragSelect({
       finish();
     };
 
-    attachTouchMoveBlocker();
+    finishActiveGestureRef.current = finish;
+    if (grid) {
+      grid.addEventListener("lostpointercapture", handleLostPointerCapture);
+    }
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
     window.addEventListener("pointercancel", handlePointerCancel);
-    window.addEventListener("lostpointercapture", handlePointerCancel);
 
     return stop;
   }, [

@@ -292,6 +292,7 @@ function dispatchPointer(
   const event = new Event(type, { bubbles: true, cancelable: true });
   const values: Record<string, unknown> = {
     pointerType: "touch",
+    pointerId: 1,
     button: 0,
     clientX: 0,
     clientY: 0,
@@ -337,10 +338,13 @@ describe("PageView touch interactions", () => {
   });
 
   afterEach(() => {
+    // Restore stubs before uninstalling fake timers so a stubbed rAF snapshot
+    // taken under fake timers cannot be restored after the real clock.
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
     act(() => {
       useContextMenuStore.getState().actions.closeMenu();
     });
-    vi.useRealTimers();
   });
 
   it("opens the viewer when a thumbnail is tapped with a touch pointer", async () => {
@@ -916,10 +920,19 @@ describe("PageView touch interactions", () => {
     expect(screen.queryByRole("toolbar")).toBeNull();
   });
 
-  it("blocks native touch scrolling only while painting", () => {
+  it("blocks native touch scrolling on the grid from long press arm until release", () => {
     vi.useFakeTimers();
     render(<PageView pageKey="test" />);
+    const grid = document.querySelector(".files-grid") as HTMLDivElement;
     const first = getFileItem(1);
+
+    // Normal one-finger scrolling before a long press is not blocked.
+    const beforeLongPress = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(beforeLongPress);
+    expect(beforeLongPress.defaultPrevented).toBe(false);
 
     dispatchPointer(first, "pointerdown", {
       pointerType: "touch",
@@ -930,12 +943,23 @@ describe("PageView touch interactions", () => {
       vi.advanceTimersByTime(500);
     });
 
+    // The blocker is scoped to the grid, so touches elsewhere stay untouched.
+    const outsideGrid = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(outsideGrid);
+    expect(outsideGrid.defaultPrevented).toBe(false);
+
+    // The blocker must already be active even before the movement threshold
+    // is crossed, otherwise iOS can turn the gesture into a native pan and
+    // cancel the pointer before custom auto-scroll starts.
     const beforePaint = new Event("touchmove", {
       bubbles: true,
       cancelable: true,
     });
-    window.dispatchEvent(beforePaint);
-    expect(beforePaint.defaultPrevented).toBe(false);
+    grid.dispatchEvent(beforePaint);
+    expect(beforePaint.defaultPrevented).toBe(true);
 
     dispatchPointer(first, "pointermove", {
       pointerType: "touch",
@@ -947,7 +971,7 @@ describe("PageView touch interactions", () => {
       bubbles: true,
       cancelable: true,
     });
-    window.dispatchEvent(whilePainting);
+    grid.dispatchEvent(whilePainting);
     expect(whilePainting.defaultPrevented).toBe(true);
 
     dispatchPointer(first, "pointerup", {
@@ -960,8 +984,402 @@ describe("PageView touch interactions", () => {
       bubbles: true,
       cancelable: true,
     });
-    window.dispatchEvent(afterRelease);
+    grid.dispatchEvent(afterRelease);
     expect(afterRelease.defaultPrevented).toBe(false);
+  });
+
+  it("leaves native scrolling alone when the finger moves before a long press", () => {
+    vi.useFakeTimers();
+    render(<PageView pageKey="test" />);
+    const grid = document.querySelector(".files-grid") as HTMLDivElement;
+    const first = getFileItem(1);
+
+    dispatchPointer(first, "pointerdown", {
+      pointerType: "touch",
+      ...cellPoint(0),
+    });
+    // Moving past the long-press threshold cancels the press and allows the
+    // browser to scroll normally.
+    dispatchPointer(first, "pointermove", {
+      pointerType: "touch",
+      clientX: 74,
+      clientY: 180,
+    });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    const touchMove = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(touchMove);
+    expect(touchMove.defaultPrevented).toBe(false);
+    expect(selection()).toEqual([]);
+    expect(screen.queryByRole("toolbar")).toBeNull();
+
+    dispatchPointer(first, "pointerup", {
+      pointerType: "touch",
+      clientX: 74,
+      clientY: 180,
+    });
+  });
+
+  it("keeps painting when a thumbnail loses pointer capture so a virtualized anchor can unmount", () => {
+    vi.useFakeTimers();
+    resetPageStore(Array.from({ length: 12 }, (_, index) => index + 1));
+    render(<PageView pageKey="test" />);
+    const anchor = getFileItem(1);
+
+    dispatchPointer(anchor, "pointerdown", {
+      pointerType: "touch",
+      ...cellPoint(0),
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    dispatchPointer(anchor, "pointermove", {
+      pointerType: "touch",
+      ...cellPoint(1),
+    });
+    expect(selection()).toEqual([1, 2]);
+
+    const lostCapture = new Event("lostpointercapture", { bubbles: true });
+    Object.defineProperty(lostCapture, "pointerId", { value: 1 });
+    anchor.dispatchEvent(lostCapture);
+
+    dispatchPointer(anchor, "pointermove", {
+      pointerType: "touch",
+      ...cellPoint(2),
+    });
+    expect(selection()).toEqual([1, 2, 3]);
+
+    dispatchPointer(anchor, "pointerup", {
+      pointerType: "touch",
+      ...cellPoint(2),
+    });
+  });
+
+  it("ends an armed drag and releases scroll blocking if the grid loses pointer capture", () => {
+    vi.useFakeTimers();
+    render(<PageView pageKey="test" />);
+    const grid = document.querySelector(".files-grid") as HTMLDivElement;
+    const anchor = getFileItem(1);
+
+    dispatchPointer(anchor, "pointerdown", {
+      pointerType: "touch",
+      ...cellPoint(0),
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    const beforeLoss = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(beforeLoss);
+    expect(beforeLoss.defaultPrevented).toBe(true);
+
+    const lostCapture = new Event("lostpointercapture", { bubbles: true });
+    Object.defineProperty(lostCapture, "pointerId", { value: 1 });
+    act(() => {
+      grid.dispatchEvent(lostCapture);
+    });
+
+    const afterLoss = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(afterLoss);
+    expect(afterLoss.defaultPrevented).toBe(false);
+
+    dispatchPointer(anchor, "pointermove", {
+      pointerType: "touch",
+      ...cellPoint(1),
+    });
+    expect(selection()).toEqual([1]);
+  });
+
+  it("clears an armed gesture on touchcancel so scrolling cannot stay blocked", () => {
+    vi.useFakeTimers();
+    render(<PageView pageKey="test" />);
+    const grid = document.querySelector(".files-grid") as HTMLDivElement;
+    const anchor = getFileItem(1);
+
+    dispatchPointer(anchor, "pointerdown", {
+      pointerType: "touch",
+      ...cellPoint(0),
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    const beforeCancel = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(beforeCancel);
+    expect(beforeCancel.defaultPrevented).toBe(true);
+
+    const touchCancel = new Event("touchcancel", {
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(touchCancel, "touches", { value: [] });
+    act(() => {
+      grid.dispatchEvent(touchCancel);
+    });
+
+    const afterCancel = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(afterCancel);
+    expect(afterCancel.defaultPrevented).toBe(false);
+
+    dispatchPointer(anchor, "pointermove", {
+      pointerType: "touch",
+      ...cellPoint(1),
+    });
+    expect(selection()).toEqual([1]);
+  });
+
+  it("removes the grid touchmove blocker when unmounted", () => {
+    vi.useFakeTimers();
+    const { unmount } = render(<PageView pageKey="test" />);
+    const grid = document.querySelector(".files-grid") as HTMLDivElement;
+    const anchor = getFileItem(1);
+
+    dispatchPointer(anchor, "pointerdown", {
+      pointerType: "touch",
+      ...cellPoint(0),
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    const armedMove = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(armedMove);
+    expect(armedMove.defaultPrevented).toBe(true);
+
+    unmount();
+
+    const afterUnmount = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    grid.dispatchEvent(afterUnmount);
+    expect(afterUnmount.defaultPrevented).toBe(false);
+  });
+
+  it("auto-scrolls near the bottom edge and selects across screenfuls", () => {
+    vi.useFakeTimers();
+    const frames: FrameRequestCallback[] = [];
+    const requestAnimationFrameMock = vi.fn(
+      (callback: FrameRequestCallback) => {
+        frames.push(callback);
+        return frames.length;
+      },
+    );
+    vi.stubGlobal("requestAnimationFrame", requestAnimationFrameMock);
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const fileCount = 18;
+    resetPageStore(Array.from({ length: fileCount }, (_, index) => index + 1));
+    render(<PageView pageKey="test" />);
+    const grid = document.querySelector(".files-grid") as HTMLDivElement;
+    let scrollTop = 0;
+    // 6 rows of 100px cells with 16px gaps/padding: 712px tall content in a
+    // 240px viewport, so selection must auto-scroll to reach the bottom rows.
+    Object.defineProperty(grid, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    Object.defineProperty(grid, "scrollHeight", {
+      configurable: true,
+      value: 712,
+    });
+    Object.defineProperty(grid, "clientHeight", {
+      configurable: true,
+      value: 240,
+    });
+    grid.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        bottom: 240,
+        left: 0,
+        right: 448,
+        width: 448,
+        height: 240,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const setPointerCapture = vi.fn();
+    Object.defineProperty(grid, "setPointerCapture", {
+      configurable: true,
+      value: setPointerCapture,
+    });
+    Object.defineProperty(grid, "hasPointerCapture", {
+      configurable: true,
+      value: () => false,
+    });
+    Object.defineProperty(grid, "releasePointerCapture", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const anchor = getFileItem(1);
+    dispatchPointer(anchor, "pointerdown", {
+      pointerType: "touch",
+      ...cellPoint(0),
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(setPointerCapture).toHaveBeenCalledWith(1);
+
+    // Drag to the bottom-right edge and hold without further pointer moves.
+    dispatchPointer(anchor, "pointermove", {
+      pointerType: "touch",
+      clientX: 306,
+      clientY: 235,
+    });
+
+    // Advance animation frames until every row has scrolled under the finger.
+    act(() => {
+      for (let frame = 0; frame < 40 && frames.length > 0; frame += 1) {
+        const pending = frames.splice(0);
+        for (const callback of pending) {
+          callback(frame * 16);
+        }
+      }
+    });
+
+    expect(scrollTop).toBe(712 - 240);
+    expect(selection()).toEqual(
+      Array.from({ length: fileCount }, (_, index) => index + 1),
+    );
+    expect(getFileItem(fileCount)).toHaveClass("file-item-touch-selected");
+
+    const frameCallsBeforeRelease = requestAnimationFrameMock.mock.calls.length;
+    dispatchPointer(anchor, "pointerup", {
+      pointerType: "touch",
+      clientX: 306,
+      clientY: 235,
+    });
+    const staleFrames = frames.splice(0);
+    act(() => {
+      for (const callback of staleFrames) {
+        callback(1000);
+      }
+    });
+    expect(requestAnimationFrameMock.mock.calls.length).toBe(
+      frameCallsBeforeRelease,
+    );
+    expect(scrollTop).toBe(712 - 240);
+  });
+
+  it("auto-scrolls near the top edge and selects back toward earlier rows", () => {
+    vi.useFakeTimers();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((callback: FrameRequestCallback) => {
+        frames.push(callback);
+        return frames.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const fileCount = 18;
+    resetPageStore(Array.from({ length: fileCount }, (_, index) => index + 1));
+    render(<PageView pageKey="test" />);
+    const grid = document.querySelector(".files-grid") as HTMLDivElement;
+    let scrollTop = 400;
+    Object.defineProperty(grid, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    Object.defineProperty(grid, "scrollHeight", {
+      configurable: true,
+      value: 712,
+    });
+    Object.defineProperty(grid, "clientHeight", {
+      configurable: true,
+      value: 240,
+    });
+    grid.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        bottom: 240,
+        left: 0,
+        right: 448,
+        width: 448,
+        height: 240,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    Object.defineProperty(grid, "setPointerCapture", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    Object.defineProperty(grid, "hasPointerCapture", {
+      configurable: true,
+      value: () => false,
+    });
+    Object.defineProperty(grid, "releasePointerCapture", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    // File 13 is row 4, visible at scrollTop 400 around clientY 130.
+    const anchor = getFileItem(13);
+    dispatchPointer(anchor, "pointerdown", {
+      pointerType: "touch",
+      clientX: 74,
+      clientY: 130,
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    dispatchPointer(anchor, "pointermove", {
+      pointerType: "touch",
+      clientX: 74,
+      clientY: 5,
+    });
+
+    act(() => {
+      for (let frame = 0; frame < 40 && frames.length > 0; frame += 1) {
+        const pending = frames.splice(0);
+        for (const callback of pending) {
+          callback(frame * 16);
+        }
+      }
+    });
+
+    expect(scrollTop).toBe(0);
+    expect(selection()).toEqual(
+      Array.from({ length: 13 }, (_, index) => index + 1),
+    );
+    expect(getFileItem(1)).toHaveClass("file-item-touch-selected");
+
+    dispatchPointer(anchor, "pointerup", {
+      pointerType: "touch",
+      clientX: 74,
+      clientY: 5,
+    });
   });
 
   it("does not paint while the context menu is open", () => {
