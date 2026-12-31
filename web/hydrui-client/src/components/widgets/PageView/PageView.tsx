@@ -68,6 +68,7 @@ import { usePreferencesStore } from "@/store/preferencesStore";
 import { useSearchStore } from "@/store/searchStore";
 import { useServicesStore } from "@/store/servicesStore";
 import { useToastStore } from "@/store/toastStore";
+import { uploadFilesToPage } from "@/utils/fileUpload";
 import { isServerMode } from "@/utils/modes";
 
 import { PageSearchBar } from "./PageSearchBar";
@@ -156,7 +157,6 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       setSelectedFiles,
       addSelectedFiles,
       clearSelectedFiles,
-      updatePageContents,
       refreshQueueSummary,
       refreshPage,
       setActiveFileId,
@@ -164,7 +164,6 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       markActiveFileAsSameQuality,
       markSelectedFilesAsAlternates,
       markActiveFileAsKing,
-      addFilesToPage,
       removeFilesFromPage,
       archiveFiles,
       unarchiveFiles,
@@ -882,62 +881,10 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
 
   // Handle drag and drop
   useEffect(() => {
-    const handleDrop = async (event: DragEvent) => {
+    const handleDrop = (event: DragEvent) => {
       event.preventDefault();
-      for (const file of event.dataTransfer!.files) {
-        let abortController: AbortController | null = null;
-        if (typeof AbortController !== "undefined") {
-          abortController = new AbortController();
-        }
-        const toastId = addToast(`Uploading ${file.name}...`, "info", {
-          duration: false,
-          actions: [
-            {
-              variant: "danger",
-              label: "Cancel",
-              callback: () => {
-                abortController?.abort();
-                removeToast(toastId);
-              },
-            },
-          ],
-        });
-        try {
-          const response = await client.uploadFile(
-            file,
-            (progress) => {
-              updateToastProgress(toastId, progress);
-            },
-            abortController?.signal,
-          );
-          addToast(
-            `Uploaded ${file.name}${response.note ? `: ${response.note}` : ""}`,
-            "success",
-          );
-          if (pageType === "hydrus") {
-            await client.addFiles({
-              hashes: [response.hash],
-              page_key: pageKey,
-            });
-            await updatePageContents(pageKey, pageType);
-          } else {
-            const identifiers = await client.getFileIdsByHashes([
-              response.hash,
-            ]);
-            if (identifiers.metadata[0] && identifiers.metadata[0].file_id) {
-              await addFilesToPage(pageKey, pageType, [
-                identifiers.metadata[0].file_id,
-              ]);
-            } else {
-              console.warn(
-                `Hydrus API did not return file id for hash ${response.hash}`,
-              );
-            }
-          }
-        } finally {
-          removeToast(toastId);
-        }
-      }
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      void uploadFilesToPage(files, pageKey, pageType);
     };
 
     const handleDragOver = (event: DragEvent) => {
@@ -964,16 +911,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       window.removeEventListener("dragover", handleDragOver);
       window.removeEventListener("dragenter", handleDragEnter);
     };
-  }, [
-    pageKey,
-    setSelectedFiles,
-    addToast,
-    removeToast,
-    updateToastProgress,
-    pageType,
-    updatePageContents,
-    addFilesToPage,
-  ]);
+  }, [pageKey, pageType]);
 
   // Handle click outside of file items
   useEffect(() => {

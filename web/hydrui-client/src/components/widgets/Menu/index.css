@@ -125,6 +125,36 @@
   background-color: var(--color-gray-700);
 }
 
+.menu-bar-actions {
+  display: flex;
+  align-items: stretch;
+  margin-left: auto;
+}
+
+.menu-bar-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--text-sm);
+  color: var(--color-gray-100);
+}
+
+.menu-bar-action:hover {
+  background-color: var(--color-gray-700);
+}
+
+.menu-bar-action-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
 .submenu {
   position: fixed;
   z-index: 40;
@@ -238,6 +268,18 @@
     padding-left: 1rem;
     padding-right: 1rem;
     font-size: var(--text-lg);
+  }
+
+  .menu-bar-action {
+    min-height: var(--touch-target, 44px);
+    padding-left: 1rem;
+    padding-right: 1rem;
+    font-size: var(--text-lg);
+  }
+
+  .menu-bar-action-icon {
+    width: 1.5rem;
+    height: 1.5rem;
   }
 
   .context-menu-sheet .menu-icon,

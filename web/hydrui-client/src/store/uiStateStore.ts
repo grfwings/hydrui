@@ -5,6 +5,10 @@ interface UIState {
   // Tag edit modal state
   lastActiveTagService: string | null;
 
+  // Sidebar tag namespace filter: null = all, "" = unnamespaced, otherwise
+  // the namespace name.
+  tagNamespaceFilter: string | null;
+
   // Tab scroll positions
   scrollPositions: Record<string, number>;
 
@@ -32,6 +36,7 @@ interface UIState {
 
   actions: {
     setLastActiveTagService: (serviceKey: string | null) => void;
+    setTagNamespaceFilter: (filter: string | null) => void;
     setScrollPosition: (pageKey: string, position: number) => void;
     getScrollPosition: (pageKey: string) => number;
     setAutotagModel: (model: string) => void;
@@ -61,6 +66,7 @@ export const useUIStateStore = create<UIState>()(
     (set, get) => ({
       // Initial state
       lastActiveTagService: null,
+      tagNamespaceFilter: null,
       scrollPositions: {},
       scrollLocks: {},
       autotagModel: "",
@@ -80,6 +86,8 @@ export const useUIStateStore = create<UIState>()(
       actions: {
         setLastActiveTagService: (serviceKey) =>
           set({ lastActiveTagService: serviceKey }),
+
+        setTagNamespaceFilter: (filter) => set({ tagNamespaceFilter: filter }),
 
         setScrollPosition: (pageKey, position) =>
           set((state) => ({
@@ -203,6 +211,7 @@ export const useUIStateStore = create<UIState>()(
       // Only persist specific keys
       partialize: (state) => ({
         lastActiveTagService: state.lastActiveTagService,
+        tagNamespaceFilter: state.tagNamespaceFilter,
         scrollPositions: state.scrollPositions,
         autotagModel: state.autotagModel,
         autotagThreshold: state.autotagThreshold,

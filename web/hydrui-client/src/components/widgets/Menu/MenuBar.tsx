@@ -104,9 +104,10 @@ const MenuBarItem: React.FC<MenuBarItemProps> = ({
 
 interface MenuBarProps {
   menus: MenuBarMenu[];
+  actions?: React.ReactNode;
 }
 
-const MenuBar: React.FC<MenuBarProps> = ({ menus }) => {
+const MenuBar: React.FC<MenuBarProps> = ({ menus, actions }) => {
   const {
     isOpen: isContextMenuOpen,
     actions: { closeMenu },
@@ -214,6 +215,7 @@ const MenuBar: React.FC<MenuBarProps> = ({ menus }) => {
           onClick={() => handleMenuClick(index)}
         />
       ))}
+      {actions && <div className="menu-bar-actions">{actions}</div>}
     </div>
   );
 };

@@ -19,6 +19,13 @@ import { useServices } from "@/store/servicesStore";
 import { useToastActions } from "@/store/toastStore";
 import { useUIStateStore } from "@/store/uiStateStore";
 import { isServerMode } from "@/utils/modes";
+import {
+  filterTagsByNamespace,
+  formatNamespaceLabel,
+  getNamespaceOptions,
+  namespaceFilterToSelectValue,
+  selectValueToNamespaceFilter,
+} from "@/utils/tagNamespaces";
 
 import "./index.css";
 
@@ -50,6 +57,8 @@ type TagMap = Map<
   string,
   { count: number; total: number; scopedToFocusedFile?: boolean }
 >;
+
+const EMPTY_TAG_COUNTS: TagCount[] = [];
 
 const EditTagsModal: React.FC<EditTagsModalProps> = ({
   files,
@@ -85,6 +94,9 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({
     Record<string, TagCount[]>
   >({});
   const [pendingChanges, setPendingChanges] = useState<PendingChange[]>([]);
+  const [tagNamespaceFilter, setTagNamespaceFilter] = useState<string | null>(
+    null,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
@@ -246,6 +258,40 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({
 
     setTagCountsByService(sortedCounts);
   }, [initialCountsByService, pendingChanges, files]);
+
+  const activeTagCounts = activeServiceKey
+    ? (tagCountsByService[activeServiceKey] ?? EMPTY_TAG_COUNTS)
+    : EMPTY_TAG_COUNTS;
+
+  const namespaceOptions = useMemo(
+    () => getNamespaceOptions(activeTagCounts.map((tag) => tag.value)),
+    [activeTagCounts],
+  );
+
+  // Reset the namespace filter if its namespace is no longer present.
+  useEffect(() => {
+    if (
+      tagNamespaceFilter !== null &&
+      !namespaceOptions.includes(tagNamespaceFilter)
+    ) {
+      setTagNamespaceFilter(null);
+    }
+  }, [tagNamespaceFilter, namespaceOptions]);
+
+  const effectiveNamespace =
+    tagNamespaceFilter !== null && namespaceOptions.includes(tagNamespaceFilter)
+      ? tagNamespaceFilter
+      : null;
+
+  const filteredTagCounts = useMemo(
+    () => filterTagsByNamespace(activeTagCounts, effectiveNamespace),
+    [activeTagCounts, effectiveNamespace],
+  );
+
+  const handleActiveServiceChange = useCallback((serviceKey: string) => {
+    setActiveServiceKey(serviceKey);
+    setTagNamespaceFilter(null);
+  }, []);
 
   // Handle tag actions
   const handleAddTag = useCallback(
@@ -656,7 +702,7 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({
                       {tagServices.map((service) => (
                         <button
                           key={service.key}
-                          onClick={() => setActiveServiceKey(service.key)}
+                          onClick={() => handleActiveServiceChange(service.key)}
                           className={`edit-tags-modal-service-tab ${
                             service.key === activeServiceKey
                               ? "edit-tags-modal-service-tab-active"
@@ -671,6 +717,41 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({
 
                   {activeServiceKey ? (
                     <>
+                      {/* Namespace filter */}
+                      <div className="edit-tags-modal-namespace-filter">
+                        <label className="edit-tags-modal-namespace-label">
+                          <span className="edit-tags-modal-namespace-label-text">
+                            Namespace
+                          </span>
+                          <select
+                            className="edit-tags-modal-namespace-select"
+                            aria-label="Tag namespace"
+                            value={namespaceFilterToSelectValue(
+                              effectiveNamespace,
+                            )}
+                            onChange={(e) =>
+                              setTagNamespaceFilter(
+                                selectValueToNamespaceFilter(
+                                  e.currentTarget.value,
+                                ),
+                              )
+                            }
+                          >
+                            <option value={namespaceFilterToSelectValue(null)}>
+                              All namespaces
+                            </option>
+                            {namespaceOptions.map((namespace) => (
+                              <option
+                                key={`namespace-${namespace}`}
+                                value={namespaceFilterToSelectValue(namespace)}
+                              >
+                                {formatNamespaceLabel(namespace)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
                       {/* Tag input */}
                       <TagInput
                         serviceKey={activeServiceKey}
@@ -681,14 +762,17 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({
 
                       {/* Tag list */}
                       <div className="edit-tags-modal-tag-list">
-                        {!tagCountsByService[activeServiceKey] ||
-                        tagCountsByService[activeServiceKey].length === 0 ? (
+                        {activeTagCounts.length === 0 ? (
                           <div className="edit-tags-modal-empty-message">
                             No tags
                           </div>
+                        ) : filteredTagCounts.length === 0 ? (
+                          <div className="edit-tags-modal-empty-message">
+                            No tags in this namespace
+                          </div>
                         ) : (
                           <div className="edit-tags-modal-tag-items">
-                            {tagCountsByService[activeServiceKey].map((tag) => {
+                            {filteredTagCounts.map((tag) => {
                               const status = getTagStatus(
                                 tag,
                                 activeServiceKey,
@@ -785,7 +869,7 @@ const EditTagsModal: React.FC<EditTagsModalProps> = ({
                         className="edit-tags-modal-autotag-model-select"
                         value={activeServiceKey ?? ""}
                         onChange={(e) =>
-                          setActiveServiceKey(e.currentTarget.value)
+                          handleActiveServiceChange(e.currentTarget.value)
                         }
                       >
                         {tagServices.map((service) => (

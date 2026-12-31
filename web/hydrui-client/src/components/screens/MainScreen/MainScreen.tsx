@@ -1,5 +1,6 @@
 import {
   ArrowLeftEndOnRectangleIcon,
+  ArrowUpTrayIcon,
   Cog6ToothIcon,
   InformationCircleIcon,
   TagIcon,
@@ -27,7 +28,10 @@ import ToastContainer from "@/components/widgets/Toast/ToastContainer";
 import { useIsCompactLayout } from "@/hooks/useMediaQuery";
 import { useApiActions } from "@/store/apiStore";
 import { MenuBarMenu } from "@/store/contextMenuStore";
+import { usePageStore } from "@/store/pageStore";
+import { useToastActions } from "@/store/toastStore";
 import { useUIStateActions, useUIStateStore } from "@/store/uiStateStore";
+import { uploadFilesToPage } from "@/utils/fileUpload";
 import { isDemoMode, isServerMode } from "@/utils/modes";
 
 import "./index.css";
@@ -37,6 +41,9 @@ const SIDEBAR_MIN = 150;
 const MainScreen = () => {
   const { setCredentials, setAuthenticated } = useApiActions();
   const { setSidebarHidden, setSidebarWidthPercent } = useUIStateActions();
+  const { addToast } = useToastActions();
+  const activePageKey = usePageStore((state) => state.activePageKey);
+  const pageType = usePageStore((state) => state.pageType);
   const isCompact = useIsCompactLayout();
   const [showTagsSheet, setShowTagsSheet] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -56,6 +63,28 @@ const MainScreen = () => {
   }
   const mainRef = useRef<HTMLDivElement>(null);
   const tagsButtonRef = useRef<HTMLButtonElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  const handleUploadClick = useCallback(() => {
+    uploadInputRef.current?.click();
+  }, []);
+
+  const handleUploadFiles = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(event.currentTarget.files ?? []);
+      // Reset so selecting the same file again still fires change.
+      event.currentTarget.value = "";
+      if (files.length === 0) {
+        return;
+      }
+      if (!activePageKey) {
+        addToast("Open a page before uploading files.", "info");
+        return;
+      }
+      void uploadFilesToPage(files, activePageKey, pageType);
+    },
+    [activePageKey, pageType, addToast],
+  );
 
   // The tags sheet only exists in the compact layout; if the viewport grows
   // while it is open, close it so it does not linger over the desktop layout.
@@ -211,7 +240,30 @@ const MainScreen = () => {
       className={`main-screen ${isCompact ? "main-screen-compact" : ""}`}
       ref={mainRef}
     >
-      <MenuBar menus={menus} />
+      <MenuBar
+        menus={menus}
+        actions={
+          <>
+            <button
+              type="button"
+              className="menu-bar-action"
+              onClick={handleUploadClick}
+              title="Upload files to the current page"
+            >
+              <ArrowUpTrayIcon className="menu-bar-action-icon" />
+              <span>Upload</span>
+            </button>
+            <input
+              ref={uploadInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={handleUploadFiles}
+              aria-label="Upload files"
+            />
+          </>
+        }
+      />
       <div className="main-screen-content">
         {!isCompact &&
           (sidebarWidth.hidden ? undefined : (
