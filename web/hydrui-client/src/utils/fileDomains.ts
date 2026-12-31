@@ -53,6 +53,25 @@ export function getSearchFileDomains(
   ];
 }
 
+/**
+ * File domains offered when creating a Hydrus File Search page, matching the
+ * Hydrus New Page menu order.
+ */
+export function getNewPageFileDomains(
+  services: Record<string, Service>,
+): EditableFileDomain[] {
+  const localDomains = getEditableFileDomains(services);
+  return [
+    ...localDomains,
+    ...(localDomains.length > 1
+      ? getServicesOfType(services, ServiceType.COMBINED_LOCAL_MEDIA)
+      : []),
+    ...getServicesOfType(services, ServiceType.LOCAL_FILE_TRASH_DOMAIN),
+    ...getServicesOfType(services, ServiceType.COMBINED_LOCAL_FILE),
+    ...getServicesOfType(services, ServiceType.FILE_REPOSITORY),
+  ];
+}
+
 export function isInFileDomain(
   file: FileMetadata,
   services: Record<string, Service>,

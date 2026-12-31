@@ -3,6 +3,7 @@ import {
   ArrowUpTrayIcon,
   Cog6ToothIcon,
   InformationCircleIcon,
+  PlusIcon,
   TagIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -15,6 +16,7 @@ import {
 
 import AboutModal from "@/components/modals/AboutModal/AboutModal";
 import DemoModal from "@/components/modals/DemoModal/DemoModal";
+import NewPageChooserModal from "@/components/modals/NewPageModal/NewPageChooserModal";
 import SettingsModal from "@/components/modals/SettingsModal/SettingsModal";
 import TranscriptionTranscriptModal from "@/components/modals/TranscriptionTranscriptModal/TranscriptionTranscriptModal";
 import PopupPanel from "@/components/panels/PopupPanel/PopupPanel";
@@ -25,9 +27,11 @@ import Sidebar from "@/components/widgets/Sidebar/Sidebar";
 import StatusBar from "@/components/widgets/StatusBar/StatusBar";
 import TabView from "@/components/widgets/TabView/TabView";
 import ToastContainer from "@/components/widgets/Toast/ToastContainer";
+import { NEW_PAGE_MIN_API_VERSION } from "@/constants/imports";
 import { useIsCompactLayout } from "@/hooks/useMediaQuery";
 import { useApiActions } from "@/store/apiStore";
 import { MenuBarMenu } from "@/store/contextMenuStore";
+import { usePageStore } from "@/store/pageStore";
 import { useUIStateActions, useUIStateStore } from "@/store/uiStateStore";
 import { uploadFiles } from "@/utils/fileUpload";
 import { isDemoMode, isServerMode } from "@/utils/modes";
@@ -39,9 +43,13 @@ const SIDEBAR_MIN = 150;
 const MainScreen = () => {
   const { setCredentials, setAuthenticated } = useApiActions();
   const { setSidebarHidden, setSidebarWidthPercent } = useUIStateActions();
+  const hydrusApiVersion = usePageStore((state) => state.hydrusApiVersion);
+  const canCreateHydrusPages =
+    hydrusApiVersion !== null && hydrusApiVersion >= NEW_PAGE_MIN_API_VERSION;
   const isCompact = useIsCompactLayout();
   const [showTagsSheet, setShowTagsSheet] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showNewPageModal, setShowNewPageModal] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showDemoModal, setShowDemoModal] = useState(isDemoMode);
   const [sidebarWidth, setSidebarWidth] = useState({
@@ -186,6 +194,16 @@ const MainScreen = () => {
     {
       label: "Hydrui",
       items: [
+        {
+          id: "new-page",
+          label: "New Page...",
+          description: canCreateHydrusPages
+            ? "Create a new page in Hydrus."
+            : `Creating Hydrus pages needs Hydrus Client API v${NEW_PAGE_MIN_API_VERSION} or newer.`,
+          icon: <PlusIcon />,
+          disabled: !canCreateHydrusPages,
+          onClick: () => setShowNewPageModal(true),
+        },
         {
           id: "settings",
           label: "Settings",
@@ -332,6 +350,9 @@ const MainScreen = () => {
       )}
       {showSettingsModal && (
         <SettingsModal onClose={() => setShowSettingsModal(false)} />
+      )}
+      {showNewPageModal && (
+        <NewPageChooserModal onClose={() => setShowNewPageModal(false)} />
       )}
       {showDemoModal && <DemoModal onClose={() => setShowDemoModal(false)} />}
     </div>

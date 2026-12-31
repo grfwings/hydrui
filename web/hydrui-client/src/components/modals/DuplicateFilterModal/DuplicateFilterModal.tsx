@@ -535,12 +535,13 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                   id="dupe-domain"
                   className="duplicate-filter-select"
                   value={options.fileServiceKey ?? ""}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
                     setOptions((prev) => ({
                       ...prev,
-                      fileServiceKey: event.currentTarget.value || null,
-                    }))
-                  }
+                      fileServiceKey: value || null,
+                    }));
+                  }}
                 >
                   <option value="">All local files</option>
                   {fileDomains.map((domain) => (
@@ -558,14 +559,15 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                   id="dupe-match"
                   className="duplicate-filter-select"
                   value={options.potentialsSearchType}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const value = Number(
+                      event.currentTarget.value,
+                    ) as PotentialsSearchType;
                     setOptions((prev) => ({
                       ...prev,
-                      potentialsSearchType: Number(
-                        event.currentTarget.value,
-                      ) as PotentialsSearchType,
-                    }))
-                  }
+                      potentialsSearchType: value,
+                    }));
+                  }}
                 >
                   {Object.entries(POTENTIALS_SEARCH_TYPE_LABELS).map(
                     ([value, label]) => (
@@ -612,14 +614,15 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                     id="dupe-pixel"
                     className="duplicate-filter-select"
                     value={options.pixelDuplicates}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const value = Number(
+                        event.currentTarget.value,
+                      ) as PixelDuplicatesMode;
                       setOptions((prev) => ({
                         ...prev,
-                        pixelDuplicates: Number(
-                          event.currentTarget.value,
-                        ) as PixelDuplicatesMode,
-                      }))
-                    }
+                        pixelDuplicates: value,
+                      }));
+                    }}
                   >
                     {Object.entries(PIXEL_DUPLICATES_MODE_LABELS).map(
                       ([value, label]) => (
@@ -641,15 +644,16 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                     min={0}
                     max={32}
                     value={options.maxHammingDistance}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const value = Math.max(
+                        0,
+                        Math.min(32, Number(event.currentTarget.value) || 0),
+                      );
                       setOptions((prev) => ({
                         ...prev,
-                        maxHammingDistance: Math.max(
-                          0,
-                          Math.min(32, Number(event.currentTarget.value) || 0),
-                        ),
-                      }))
-                    }
+                        maxHammingDistance: value,
+                      }));
+                    }}
                   />
                 </div>
                 <div className="duplicate-filter-field">
@@ -660,14 +664,15 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                     id="dupe-sort"
                     className="duplicate-filter-select"
                     value={options.sortType}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const value = Number(
+                        event.currentTarget.value,
+                      ) as DuplicatePairSortType;
                       setOptions((prev) => ({
                         ...prev,
-                        sortType: Number(
-                          event.currentTarget.value,
-                        ) as DuplicatePairSortType,
-                      }))
-                    }
+                        sortType: value,
+                      }));
+                    }}
                   >
                     {Object.entries(DUPLICATE_PAIR_SORT_TYPE_LABELS).map(
                       ([value, label]) => (
@@ -683,12 +688,13 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                     <input
                       type="checkbox"
                       checked={options.sortAscending}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
                         setOptions((prev) => ({
                           ...prev,
-                          sortAscending: event.currentTarget.checked,
-                        }))
-                      }
+                          sortAscending: checked,
+                        }));
+                      }}
                     />
                     Ascending sort
                   </label>
@@ -696,12 +702,13 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                     <input
                       type="checkbox"
                       checked={options.groupMode}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
                         setOptions((prev) => ({
                           ...prev,
-                          groupMode: event.currentTarget.checked,
-                        }))
-                      }
+                          groupMode: checked,
+                        }));
+                      }}
                     />
                     Group mode
                   </label>

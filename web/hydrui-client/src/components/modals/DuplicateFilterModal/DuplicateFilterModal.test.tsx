@@ -209,6 +209,49 @@ describe("DuplicateFilterModal", () => {
     expect(onClose).toHaveBeenCalledWith(true);
   });
 
+  it("updates preparation options without losing event values", async () => {
+    await renderReadyToStart(3);
+
+    fireEvent.change(screen.getByLabelText("File domain"), {
+      target: { value: "irl-files" },
+    });
+    fireEvent.change(screen.getByLabelText("Pair match"), {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByLabelText("Pixel duplicates"), {
+      target: { value: "2" },
+    });
+    fireEvent.change(screen.getByLabelText("Max search distance"), {
+      target: { value: "8" },
+    });
+    fireEvent.change(screen.getByLabelText("Pair order"), {
+      target: { value: "4" },
+    });
+    fireEvent.click(screen.getByLabelText("Ascending sort"));
+    fireEvent.click(screen.getByLabelText("Group mode"));
+
+    expect(screen.getByLabelText("File domain")).toHaveValue("irl-files");
+    expect(screen.getByLabelText("Pair match")).toHaveValue("1");
+    expect(screen.getByLabelText("Pixel duplicates")).toHaveValue("2");
+    expect(screen.getByLabelText("Max search distance")).toHaveValue(8);
+    expect(screen.getByLabelText("Pair order")).toHaveValue("4");
+    expect(screen.getByLabelText("Ascending sort")).toBeChecked();
+    expect(screen.getByLabelText("Group mode")).toBeChecked();
+
+    await waitFor(() =>
+      expect(
+        mocks.getPotentialsCount.mock.calls.some(
+          ([params]) =>
+            params &&
+            params.file_service_key === "irl-files" &&
+            params.potentials_search_type === 1 &&
+            params.pixel_duplicates === 2 &&
+            params.max_hamming_distance === 8,
+        ),
+      ).toBe(true),
+    );
+  });
+
   it("disables starting when there are no potential pairs", async () => {
     await renderReadyToStart(0);
     expect(
