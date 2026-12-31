@@ -1,5 +1,6 @@
 import {
   ArrowLeftEndOnRectangleIcon,
+  ArrowTopRightOnSquareIcon,
   ArrowUpTrayIcon,
   Cog6ToothIcon,
   InformationCircleIcon,
@@ -16,6 +17,7 @@ import {
 
 import AboutModal from "@/components/modals/AboutModal/AboutModal";
 import DemoModal from "@/components/modals/DemoModal/DemoModal";
+import ExternalActionModal from "@/components/modals/ExternalActionModal/ExternalActionModal";
 import NewPageChooserModal from "@/components/modals/NewPageModal/NewPageChooserModal";
 import SettingsModal from "@/components/modals/SettingsModal/SettingsModal";
 import TranscriptionTranscriptModal from "@/components/modals/TranscriptionTranscriptModal/TranscriptionTranscriptModal";
@@ -34,6 +36,11 @@ import { useApiActions } from "@/store/apiStore";
 import { MenuBarMenu } from "@/store/contextMenuStore";
 import { usePageStore } from "@/store/pageStore";
 import { useUIStateActions, useUIStateStore } from "@/store/uiStateStore";
+import {
+  ExternalAction,
+  fetchExternalActions,
+  readExternalActionsFlag,
+} from "@/utils/externalActions";
 import { uploadFiles } from "@/utils/fileUpload";
 import { isDemoMode, isServerMode } from "@/utils/modes";
 
@@ -48,6 +55,10 @@ const MainScreen = () => {
   const canCreateHydrusPages =
     hydrusApiVersion !== null && hydrusApiVersion >= NEW_PAGE_MIN_API_VERSION;
   const isCompact = useIsCompactLayout();
+  const externalActionsEnabled = readExternalActionsFlag();
+  const [externalActions, setExternalActions] = useState<ExternalAction[]>([]);
+  const [showExternalActionsModal, setShowExternalActionsModal] =
+    useState(false);
   const [showTagsSheet, setShowTagsSheet] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showNewPageModal, setShowNewPageModal] = useState(false);
@@ -85,6 +96,28 @@ const MainScreen = () => {
     },
     [],
   );
+
+  useEffect(() => {
+    if (!externalActionsEnabled) {
+      setExternalActions([]);
+      return;
+    }
+    let cancelled = false;
+    fetchExternalActions()
+      .then((actions) => {
+        if (!cancelled) {
+          setExternalActions(actions);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setExternalActions([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [externalActionsEnabled]);
 
   // The tags sheet only exists in the compact layout; if the viewport grows
   // while it is open, close it so it does not linger over the desktop layout.
@@ -205,6 +238,17 @@ const MainScreen = () => {
           disabled: !canCreateHydrusPages,
           onClick: () => setShowNewPageModal(true),
         },
+        ...(externalActionsEnabled && externalActions.length > 0
+          ? [
+              {
+                id: "external-url-actions",
+                label: "External URL Actions...",
+                description: "Run a configured external URL action.",
+                icon: <ArrowTopRightOnSquareIcon />,
+                onClick: () => setShowExternalActionsModal(true),
+              },
+            ]
+          : []),
         {
           id: "settings",
           label: "Settings",
@@ -349,6 +393,12 @@ const MainScreen = () => {
       <UploadFailuresModal />
       {showAboutModal && (
         <AboutModal onClose={() => setShowAboutModal(false)} />
+      )}
+      {showExternalActionsModal && (
+        <ExternalActionModal
+          actions={externalActions}
+          onClose={() => setShowExternalActionsModal(false)}
+        />
       )}
       {showSettingsModal && (
         <SettingsModal onClose={() => setShowSettingsModal(false)} />

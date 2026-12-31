@@ -21,40 +21,41 @@ import (
 )
 
 type Values struct {
-	Listen         string
-	ListenTLS      string
-	ListenInternal string
-	Socket         string
-	SocketPerms    string
-	SocketTLS      string
-	SocketInternal string
-	TLSCertFile    string
-	TLSKeyFile     string
-	Secret         string
-	HydrusURL      string
-	HydrusSecure   bool
-	HydrusAPIKey   string
-	LLMURL         string
-	LLMSecure      bool
-	LLMAPIKey      string
-	LLMModel       string
-	LLMName        string
-	RoostURL       string
-	RoostSecure    bool
-	RoostAPIKey    string
-	RoostName      string
-	HtpasswdFile   string
-	UseACME        bool
-	ACMEEmail      string
-	ACMEURL        string
-	ACMEDir        string
-	ACMEHostRegex  string
-	Secure         bool
-	ServerMode     bool
-	NoAuth         bool
-	AllowBugReport bool
-	NoGUI          bool
-	*flag.FlagSet  `json:"-" yaml:"-"`
+	Listen              string
+	ListenTLS           string
+	ListenInternal      string
+	Socket              string
+	SocketPerms         string
+	SocketTLS           string
+	SocketInternal      string
+	TLSCertFile         string
+	TLSKeyFile          string
+	Secret              string
+	HydrusURL           string
+	HydrusSecure        bool
+	HydrusAPIKey        string
+	LLMURL              string
+	LLMSecure           bool
+	LLMAPIKey           string
+	LLMModel            string
+	LLMName             string
+	RoostURL            string
+	RoostSecure         bool
+	RoostAPIKey         string
+	RoostName           string
+	HtpasswdFile        string
+	ExternalActionsFile string
+	UseACME             bool
+	ACMEEmail           string
+	ACMEURL             string
+	ACMEDir             string
+	ACMEHostRegex       string
+	Secure              bool
+	ServerMode          bool
+	NoAuth              bool
+	AllowBugReport      bool
+	NoGUI               bool
+	*flag.FlagSet       `json:"-" yaml:"-"`
 }
 
 func NewDefault() *Values {
@@ -103,6 +104,7 @@ func (v *Values) ParseFlags(args []string) error {
 	SecretVar(set, &v.RoostAPIKey, "roost-api-key", v.RoostAPIKey, "Roost server API token")
 	set.StringVar(&v.RoostName, "roost-name", v.RoostName, "Display name for the server-configured Roost model")
 	set.StringVar(&v.HtpasswdFile, "htpasswd", v.HtpasswdFile, "Path to htpasswd file for authentication")
+	set.StringVar(&v.ExternalActionsFile, "external-actions-file", v.ExternalActionsFile, "Path to JSON file configuring external URL actions (server mode only)")
 	set.BoolVar(&v.UseACME, "acme", v.UseACME, "Enable ACME, acquire TLS certificate")
 	set.StringVar(&v.ACMEEmail, "acme-email", v.ACMEEmail, "E-mail address to use for ACME account")
 	set.StringVar(&v.ACMEURL, "acme-url", v.ACMEURL, "URL to use for ACME endpoint")
@@ -160,6 +162,7 @@ func (v *Values) ParseEnv() {
 	stringEnv(&v.RoostAPIKey, "HYDRUI_ROOST_API_KEY")
 	stringEnv(&v.RoostName, "HYDRUI_ROOST_NAME")
 	stringEnv(&v.HtpasswdFile, "HYDRUI_HTPASSWD")
+	stringEnv(&v.ExternalActionsFile, "HYDRUI_EXTERNAL_ACTIONS_FILE")
 	boolEnv(&v.UseACME, "HYDRUI_ACME")
 	stringEnv(&v.ACMEEmail, "HYDRUI_ACME_EMAIL")
 	stringEnv(&v.ACMEURL, "HYDRUI_ACME_URL")
@@ -275,6 +278,21 @@ func (v *Values) ServerConfig(ctx context.Context, log *slog.Logger) (server.Con
 			}
 		}
 
+		if v.ExternalActionsFile != "" {
+			externalActions, err := server.LoadExternalActionsConfig(v.ExternalActionsFile)
+			if err != nil {
+				return server.Config{}, fmt.Errorf("failed to load external actions config: %w", err)
+			}
+			result.ExternalActions = externalActions
+			log.LogAttrs(
+				ctx,
+				slog.LevelInfo,
+				"Loaded external URL actions.",
+				slog.Int("actions", len(externalActions.Actions)),
+				slog.Int("max_concurrent", externalActions.MaxConcurrent),
+			)
+		}
+
 		if v.HtpasswdFile != "" {
 			if v.NoAuth {
 				return server.Config{}, fmt.Errorf("only one of -htpasswd and -no-auth may be specified")
@@ -322,6 +340,10 @@ func (v *Values) ServerConfig(ctx context.Context, log *slog.Logger) (server.Con
 
 		if v.HydrusAPIKey != "" {
 			log.LogAttrs(ctx, slog.LevelWarn, "Hydrus client API key is not used in client-only mode.")
+		}
+
+		if v.ExternalActionsFile != "" {
+			log.LogAttrs(ctx, slog.LevelWarn, "External URL action options are not used in client-only mode.")
 		}
 
 		if v.HtpasswdFile != "" {

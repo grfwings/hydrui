@@ -33,18 +33,19 @@ var indexHTML string
 var swJS []byte
 
 type TemplateData struct {
-	CSP          string
-	JSPath       string
-	CSSPath      string
-	JSIntegrity  string
-	CSSIntegrity string
-	ServerMode   bool
-	NoAuth       bool
-	LLMEnabled   bool
-	LLMName      string
-	LLMModel     string
-	RoostEnabled bool
-	RoostName    string
+	CSP                    string
+	JSPath                 string
+	CSSPath                string
+	JSIntegrity            string
+	CSSIntegrity           string
+	ServerMode             bool
+	NoAuth                 bool
+	LLMEnabled             bool
+	LLMName                string
+	LLMModel               string
+	RoostEnabled           bool
+	RoostName              string
+	ExternalActionsEnabled bool
 }
 
 // LoginRequest represents the JSON request for login
@@ -128,34 +129,35 @@ func validateToken(token string, key []byte) (bool, error) {
 }
 
 type Config struct {
-	Listen         string
-	ListenTLS      string
-	ListenInternal string
-	Socket         string
-	SocketPerms    string
-	SocketTLS      string
-	SocketInternal string
-	TLSCertFile    string
-	TLSKeyFile     string
-	Secret         string
-	HydrusURL      string
-	HydrusSecure   bool
-	HydrusAPIKey   string
-	LLMURL         string
-	LLMSecure      bool
-	LLMAPIKey      string
-	LLMModel       string
-	LLMName        string
-	RoostURL       string
-	RoostSecure    bool
-	RoostAPIKey    string
-	RoostName      string
-	HtpasswdFile   *HtpasswdFile
-	Secure         bool
-	ServerMode     bool
-	NoAuth         bool
-	AllowBugReport bool
-	ACME           *autocert.Manager
+	Listen          string
+	ListenTLS       string
+	ListenInternal  string
+	Socket          string
+	SocketPerms     string
+	SocketTLS       string
+	SocketInternal  string
+	TLSCertFile     string
+	TLSKeyFile      string
+	Secret          string
+	HydrusURL       string
+	HydrusSecure    bool
+	HydrusAPIKey    string
+	LLMURL          string
+	LLMSecure       bool
+	LLMAPIKey       string
+	LLMModel        string
+	LLMName         string
+	RoostURL        string
+	RoostSecure     bool
+	RoostAPIKey     string
+	RoostName       string
+	ExternalActions *ExternalActionsConfig
+	HtpasswdFile    *HtpasswdFile
+	Secure          bool
+	ServerMode      bool
+	NoAuth          bool
+	AllowBugReport  bool
+	ACME            *autocert.Manager
 }
 
 type Server struct {
@@ -204,20 +206,25 @@ func New(config Config, clientData *pack.Pack) *Server {
 	csp += "frame-ancestors 'none';"
 	csp += "base-uri 'self';"
 
+	externalActionsEnabled := config.ServerMode &&
+		config.ExternalActions != nil &&
+		len(config.ExternalActions.Actions) > 0
+
 	// Template data
 	data := TemplateData{
-		CSP:          csp,
-		JSPath:       "/" + jsPath,
-		CSSPath:      "/" + cssPath,
-		JSIntegrity:  jsIntegrity,
-		CSSIntegrity: cssIntegrity,
-		ServerMode:   config.ServerMode,
-		NoAuth:       config.NoAuth,
-		LLMEnabled:   config.ServerMode && config.LLMURL != "",
-		LLMName:      config.LLMName,
-		LLMModel:     config.LLMModel,
-		RoostEnabled: config.ServerMode && config.RoostURL != "",
-		RoostName:    config.RoostName,
+		CSP:                    csp,
+		JSPath:                 "/" + jsPath,
+		CSSPath:                "/" + cssPath,
+		JSIntegrity:            jsIntegrity,
+		CSSIntegrity:           cssIntegrity,
+		ServerMode:             config.ServerMode,
+		NoAuth:                 config.NoAuth,
+		LLMEnabled:             config.ServerMode && config.LLMURL != "",
+		LLMName:                config.LLMName,
+		LLMModel:               config.LLMModel,
+		RoostEnabled:           config.ServerMode && config.RoostURL != "",
+		RoostName:              config.RoostName,
+		ExternalActionsEnabled: externalActionsEnabled,
 	}
 
 	proxyClient := &http.Client{
@@ -235,6 +242,14 @@ func New(config Config, clientData *pack.Pack) *Server {
 
 		if config.RoostURL != "" {
 			externalMux.Handle("/roost/", requireSession(config, newRoostProxy(config)))
+		}
+
+		if externalActionsEnabled {
+			actionsHandler := &externalActionsHandler{
+				manager: newExternalActionManager(config.ExternalActions),
+			}
+			externalMux.Handle("/external-actions", requireSession(config, http.HandlerFunc(actionsHandler.list)))
+			externalMux.Handle("/external-actions/run", requireSession(config, http.HandlerFunc(actionsHandler.run)))
 		}
 
 		if config.AllowBugReport {
