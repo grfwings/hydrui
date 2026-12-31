@@ -26,6 +26,33 @@ export function getEditableFileDomains(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function getServicesOfType(
+  services: Record<string, Service>,
+  type: ServiceType,
+): EditableFileDomain[] {
+  return Object.entries(services)
+    .filter(([, service]) => service.type === type)
+    .map(([serviceKey, service]) => ({ serviceKey, name: service.name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * File domains offered in the search page switcher, in Hydrus's new-page
+ * order: real local domains, then trash, local file storage, and file
+ * repositories. The default combined-local-media domain is represented by
+ * the selector's "All local files" option.
+ */
+export function getSearchFileDomains(
+  services: Record<string, Service>,
+): EditableFileDomain[] {
+  return [
+    ...getEditableFileDomains(services),
+    ...getServicesOfType(services, ServiceType.LOCAL_FILE_TRASH_DOMAIN),
+    ...getServicesOfType(services, ServiceType.COMBINED_LOCAL_FILE),
+    ...getServicesOfType(services, ServiceType.FILE_REPOSITORY),
+  ];
+}
+
 export function isInFileDomain(
   file: FileMetadata,
   services: Record<string, Service>,

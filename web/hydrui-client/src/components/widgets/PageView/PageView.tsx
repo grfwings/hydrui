@@ -191,7 +191,8 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
   const {
     actions: { addToast, removeToast, updateToastProgress },
   } = useToastStore();
-  const { searchStatus, searchTags, searchError } = useSearchStore();
+  const { searchStatus, searchTags, searchError, fileServiceKey } =
+    useSearchStore();
   const { showContextMenu } = useContextMenu();
 
   const gridRef = useRef<HTMLDivElement>(null);
@@ -520,7 +521,10 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       ],
     });
     const results = await client.searchFiles(
-      { tags: [query] },
+      {
+        tags: [query],
+        ...(fileServiceKey ? { file_service_key: fileServiceKey } : {}),
+      },
       abortController?.signal,
     );
     removeToast(toast);

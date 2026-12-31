@@ -27,14 +27,6 @@ import { useSearchStore } from "@/store/searchStore";
 import { useServices } from "@/store/servicesStore";
 import { useToastActions } from "@/store/toastStore";
 import { useUIStateActions, useUIStateStore } from "@/store/uiStateStore";
-import {
-  filterTagsByNamespace,
-  formatNamespaceLabel,
-  getNamespaceOptions,
-  getTagNamespace,
-  namespaceFilterToSelectValue,
-  selectValueToNamespaceFilter,
-} from "@/utils/tagNamespaces";
 
 import TagInput from "../TagInput/TagInput";
 import "./index.css";
@@ -108,11 +100,7 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
     (state) => state.selectedFilesByPage,
   );
   const services = useServices();
-  const tagNamespaceFilter = useUIStateStore(
-    (state) => state.tagNamespaceFilter ?? null,
-  );
-  const { setLastActiveTagService, setTagNamespaceFilter } =
-    useUIStateActions();
+  const { setLastActiveTagService } = useUIStateActions();
   const [activeServiceKey, setActiveServiceKey] = useState<string | null>();
   const activePageKey = usePageStore((state) => state.activePageKey);
   const loadedFiles = usePageStore((state) => state.loadedFiles);
@@ -127,6 +115,7 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
   const {
     actions: { addSearchTag },
     searchTags,
+    fileServiceKey,
   } = useSearchStore();
   const { useVirtualViewport } = usePreferencesStore();
   const isCoarsePointer = useIsCoarsePointer();
@@ -167,7 +156,6 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
   const useDisplayTags = !quickEdit;
 
   const [tagSummary, setTagSummary] = useState<TagSummary[]>([]);
-  const [isTagSummaryReady, setIsTagSummaryReady] = useState(false);
 
   const tagServices = useMemo(
     () =>
@@ -183,70 +171,25 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
     getTagSummary(selectedFiles, useDisplayTags).then((summary) => {
       if (stale) return;
       setTagSummary(summary);
-      setIsTagSummaryReady(true);
     });
     return () => {
       stale = true;
     };
   }, [selectedFiles, useDisplayTags]);
 
-  const namespaceOptions = useMemo(
-    () => getNamespaceOptions(tagSummary.map((tag) => tag.value)),
-    [tagSummary],
-  );
-
-  // If the selected namespace disappears from the current tag summary, fall
-  // back to showing all namespaces.
-  useEffect(() => {
-    if (
-      isTagSummaryReady &&
-      tagNamespaceFilter !== null &&
-      !namespaceOptions.includes(tagNamespaceFilter)
-    ) {
-      setTagNamespaceFilter(null);
-      setSelectedTags([]);
-    }
-  }, [
-    isTagSummaryReady,
-    tagNamespaceFilter,
-    namespaceOptions,
-    setTagNamespaceFilter,
-  ]);
-
-  const filteredTags = useMemo(
-    () => filterTagsByNamespace(tagSummary, tagNamespaceFilter),
-    [tagSummary, tagNamespaceFilter],
-  );
-
-  const handleNamespaceFilterChange = useCallback(
-    (value: string) => {
-      const filter = selectValueToNamespaceFilter(value);
-      setTagNamespaceFilter(filter);
-      if (filter !== null) {
-        setSelectedTags((prev) =>
-          prev.filter((tag) => getTagNamespace(tag) === filter),
-        );
-      }
-    },
-    [setTagNamespaceFilter],
-  );
-
   const listRef = useRef<HTMLDivElement>(null);
   const [renderView, setRenderView] = useState({
     firstIndex: 0,
-    lastIndex: filteredTags.length,
+    lastIndex: tagSummary.length,
     topRows: 0,
     bottomRows: 0,
   });
 
-  let renderTags: typeof filteredTags;
+  let renderTags: typeof tagSummary;
   if (useVirtualViewport) {
-    renderTags = filteredTags.slice(
-      renderView.firstIndex,
-      renderView.lastIndex,
-    );
+    renderTags = tagSummary.slice(renderView.firstIndex, renderView.lastIndex);
   } else {
-    renderTags = filteredTags;
+    renderTags = tagSummary;
   }
 
   const handleRecalculateRenderView = useCallback(
@@ -289,7 +232,7 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
 
   useLayoutEffect(() => {
     const calculateRenderView = () => {
-      handleRecalculateRenderView(filteredTags.length);
+      handleRecalculateRenderView(tagSummary.length);
     };
     calculateRenderView();
     // ResizeObserver isn't supported in Servo yet, so let's have a fallback for now.
@@ -309,15 +252,15 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
         window.removeEventListener("resize", calculateRenderView);
       }
     };
-  }, [filteredTags.length, handleRecalculateRenderView]);
+  }, [tagSummary.length, handleRecalculateRenderView]);
 
   const handleTagClick = useCallback(
     (tag: string, event: React.MouseEvent) => {
       // Handle multi-select with Shift or Ctrl/Cmd
       if (event.shiftKey) {
         // Select range of tags
-        const tagIndex = filteredTags.findIndex((t) => t.value === tag);
-        const lastSelectedTagIndex = filteredTags.findIndex(
+        const tagIndex = tagSummary.findIndex((t) => t.value === tag);
+        const lastSelectedTagIndex = tagSummary.findIndex(
           (t) => t.value === selectedTags[selectedTags.length - 1],
         );
 
@@ -325,7 +268,7 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
           const start = Math.min(tagIndex, lastSelectedTagIndex);
           const end = Math.max(tagIndex, lastSelectedTagIndex);
 
-          const tagsInRange = filteredTags
+          const tagsInRange = tagSummary
             .slice(start, end + 1)
             .map((t) => t.value);
 
@@ -345,7 +288,7 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
         setSelectedTags([tag]);
       }
     },
-    [filteredTags, selectedTags, setSelectedTags],
+    [tagSummary, selectedTags, setSelectedTags],
   );
 
   // Add tag to search
@@ -390,7 +333,10 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
         ],
       });
       const results = await client.searchFiles(
-        { tags },
+        {
+          tags,
+          ...(fileServiceKey ? { file_service_key: fileServiceKey } : {}),
+        },
         abortController?.signal,
       );
       removeToast(toast);
@@ -405,7 +351,7 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
       });
       setPage(pageKey, "virtual");
     },
-    [setPage, addVirtualPage, addToast, removeToast],
+    [setPage, addVirtualPage, addToast, removeToast, fileServiceKey],
   );
 
   const handleSelectFilesWithTag = useCallback(
@@ -584,29 +530,6 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
           Quick Edit
         </label>
       </div>
-      <div className="tag-list-namespace-filter">
-        <label className="tag-list-namespace-label">
-          <span className="tag-list-namespace-label-text">Namespace</span>
-          <select
-            className="tag-list-namespace-select"
-            aria-label="Tag namespace"
-            value={namespaceFilterToSelectValue(tagNamespaceFilter)}
-            onChange={(e) => handleNamespaceFilterChange(e.currentTarget.value)}
-          >
-            <option value={namespaceFilterToSelectValue(null)}>
-              All namespaces
-            </option>
-            {namespaceOptions.map((namespace) => (
-              <option
-                key={`namespace-${namespace}`}
-                value={namespaceFilterToSelectValue(namespace)}
-              >
-                {formatNamespaceLabel(namespace)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
       {quickEdit && activeServiceKey ? (
         <div className="tag-list-quick-input">
           <TagInput
@@ -626,7 +549,7 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
         <div
           className="tag-list-content"
           ref={listRef}
-          onScroll={() => handleRecalculateRenderView(filteredTags.length)}
+          onScroll={() => handleRecalculateRenderView(tagSummary.length)}
         >
           {isLoadingFiles && isLoadingPaused ? (
             <div className="tag-list-paused">
@@ -643,13 +566,11 @@ function TagList({ style }: { style?: CSSProperties | undefined }) {
               </button>
             </div>
           ) : undefined}
-          {filteredTags.length === 0 ? (
+          {tagSummary.length === 0 ? (
             <div className="tag-list-empty">
-              {tagSummary.length === 0
-                ? pageType === "search" && searchTags.length === 0
-                  ? "Enter tags to search"
-                  : "No tags found"
-                : "No tags in this namespace"}
+              {pageType === "search" && searchTags.length === 0
+                ? "Enter tags to search"
+                : "No tags found"}
             </div>
           ) : (
             <ul className="tag-list">

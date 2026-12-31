@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { SearchFilesResponse } from "@/api/types";
+import { SearchFilesParams, SearchFilesResponse } from "@/api/types";
 import { SortFilesBy } from "@/constants/sort";
 
 import { client } from "./apiStore";
@@ -14,6 +14,8 @@ interface SearchState {
   searchedTags: string[] | null;
   searchSort: SortFilesBy;
   searchAscending: boolean;
+  // null uses Hydrus's default (combined local file domains).
+  fileServiceKey: string | null;
   searchResults: number[];
   searchStatus: SearchStatus;
   searchError: string | null;
@@ -27,6 +29,7 @@ interface SearchState {
     setSearchTags: (tags: string[]) => void;
     setSearchSort: (sort: SortFilesBy) => void;
     setSearchAscending: (ascending: boolean) => void;
+    setFileServiceKey: (fileServiceKey: string | null) => void;
     performSearch: (tagsOverride?: string[]) => Promise<void>;
     setAutoSearch: (autoSearch: boolean) => void;
     initializeSearch: (
@@ -45,6 +48,7 @@ export const useSearchStore = create<SearchState>()(
       searchedTags: null,
       searchSort: SortFilesBy.IMPORT_TIME,
       searchAscending: false,
+      fileServiceKey: null,
       searchResults: [],
       searchStatus: "initial",
       searchError: null,
@@ -109,6 +113,18 @@ export const useSearchStore = create<SearchState>()(
           }
         },
 
+        setFileServiceKey: (fileServiceKey: string | null) => {
+          const {
+            autoSearch,
+            actions: { performSearch },
+          } = get();
+          set({ fileServiceKey });
+          // Auto-search if enabled
+          if (autoSearch) {
+            setTimeout(() => performSearch(), 0);
+          }
+        },
+
         setAutoSearch: (autoSearch: boolean) => {
           set({ autoSearch });
         },
@@ -131,8 +147,13 @@ export const useSearchStore = create<SearchState>()(
         },
 
         performSearch: async (tagsOverride?: string[]) => {
-          const { searchTags, searchSort, searchAscending, cancelSearch } =
-            get();
+          const {
+            searchTags,
+            searchSort,
+            searchAscending,
+            fileServiceKey,
+            cancelSearch,
+          } = get();
           const effectiveTags = tagsOverride ?? searchTags;
 
           // Abort existing request, if one exists.
@@ -175,15 +196,16 @@ export const useSearchStore = create<SearchState>()(
           try {
             promise = new Promise<SearchFilesResponse>((resolve, reject) => {
               rejectPromise = reject;
+              const params: SearchFilesParams = {
+                tags: queryTags,
+                file_sort_type: searchSort,
+                file_sort_asc: searchAscending,
+              };
+              if (fileServiceKey) {
+                params.file_service_key = fileServiceKey;
+              }
               client
-                .searchFiles(
-                  {
-                    tags: queryTags,
-                    file_sort_type: searchSort,
-                    file_sort_asc: searchAscending,
-                  },
-                  abortController?.signal,
-                )
+                .searchFiles(params, abortController?.signal)
                 .then(resolve, reject);
             });
             const response = await promise;
@@ -229,6 +251,7 @@ export const useSearchStore = create<SearchState>()(
         searchTags: state.searchTags,
         searchSort: state.searchSort,
         searchAscending: state.searchAscending,
+        fileServiceKey: state.fileServiceKey,
         autoSearch: state.autoSearch,
       }),
       storage: jsonStorage,

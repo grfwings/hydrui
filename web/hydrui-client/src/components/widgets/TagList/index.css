@@ -27,40 +27,6 @@
   padding: 0.25rem;
 }
 
-.tag-list-namespace-filter {
-  margin-bottom: 0.5rem;
-  padding-left: 0.5rem;
-  padding-right: 0.5rem;
-}
-
-.tag-list-namespace-label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.tag-list-namespace-label-text {
-  flex-shrink: 0;
-  font-size: var(--text-xs);
-  color: var(--color-gray-400);
-  white-space: nowrap;
-}
-
-.tag-list-namespace-select {
-  flex: 1;
-  min-width: 0;
-  padding: 0.25rem 0.5rem;
-  background-color: var(--color-gray-700);
-  border: 1px solid var(--color-gray-600);
-  border-radius: 0.25rem;
-  color: var(--color-white);
-  font-size: var(--text-xs);
-}
-
-.tag-list-namespace-select:hover {
-  background-color: var(--color-gray-600);
-}
-
 .tag-list-paused {
   display: flex;
   position: sticky;
@@ -216,11 +182,6 @@
     width: 1.25rem;
     height: 1.25rem;
     margin-right: 0.5rem;
-  }
-
-  .tag-list-namespace-select {
-    min-height: var(--touch-target, 44px);
-    font-size: var(--text-sm);
   }
 
   .tag-button {

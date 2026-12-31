@@ -17,6 +17,7 @@ import React, {
 import TagLabel from "@/components/widgets/TagLabel/TagLabel";
 import { SortFilesBy, sortFilesByEnumToString } from "@/constants/sort";
 import { client } from "@/store/apiStore";
+import { EditableFileDomain } from "@/utils/fileDomains";
 
 import {
   FileTypeSystemTag,
@@ -118,11 +119,14 @@ enum Prefix {
 export interface SearchBarControls {
   searchSort: SortFilesBy;
   searchAscending: boolean;
+  fileServiceKey: string | null;
+  fileDomains: EditableFileDomain[];
   searchStatus: "initial" | "loading" | "loaded";
   searchError: string | null;
   autoSearch: boolean;
   setSearchSort: (sort: SortFilesBy) => void;
   setSearchAscending: (ascending: boolean) => void;
+  setFileServiceKey: (fileServiceKey: string | null) => void;
   performSearch: () => void;
   setAutoSearch: (autoSearch: boolean) => void;
 }
@@ -137,11 +141,14 @@ export interface SearchBarProps {
 const QUERY_EDITOR_CONTROLS: SearchBarControls = {
   searchSort: SortFilesBy.IMPORT_TIME,
   searchAscending: false,
+  fileServiceKey: null,
+  fileDomains: [],
   searchStatus: "initial",
   searchError: null,
   autoSearch: false,
   setSearchSort: () => {},
   setSearchAscending: () => {},
+  setFileServiceKey: () => {},
   performSearch: () => {},
   setAutoSearch: () => {},
 };
@@ -155,11 +162,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const {
     searchSort,
     searchAscending,
+    fileServiceKey,
+    fileDomains,
     searchStatus,
     searchError,
     autoSearch,
     setSearchSort,
     setSearchAscending,
+    setFileServiceKey,
     performSearch,
     setAutoSearch,
   } = controls ?? QUERY_EDITOR_CONTROLS;
@@ -483,6 +493,21 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
         {controls && (
           <div className="page-search-controls">
+            <select
+              value={fileServiceKey ?? ""}
+              onChange={(e) => setFileServiceKey(e.currentTarget.value || null)}
+              className="page-domain-dropdown"
+              title="File domain"
+              aria-label="File domain"
+            >
+              <option value="">All local files</option>
+              {fileDomains.map((domain) => (
+                <option key={domain.serviceKey} value={domain.serviceKey}>
+                  {domain.name}
+                </option>
+              ))}
+            </select>
+
             <select
               value={searchSort}
               onChange={(e) =>

@@ -15,7 +15,6 @@ import { useServicesStore } from "@/store/servicesStore";
 import { useToastStore } from "@/store/toastStore";
 import { useUIStateStore } from "@/store/uiStateStore";
 import { type AutotagWorker } from "@/utils/autotag/worker";
-import { namespaceFilterToSelectValue } from "@/utils/tagNamespaces";
 
 import EditTagsModal from "./EditTagsModal";
 
@@ -64,26 +63,16 @@ const worker = {
 };
 
 function makeFile(fileId: number, tags: string[] = []): FileMetadata {
-  return makeFileWithServices(fileId, { [SERVICE_KEY]: tags });
-}
-
-function makeFileWithServices(
-  fileId: number,
-  tagsByService: Record<string, string[]>,
-): FileMetadata {
   return {
     file_id: fileId,
     hash: `hash-${fileId}`,
     mime: "image/png",
-    tags: Object.fromEntries(
-      Object.entries(tagsByService).map(([serviceKey, tags]) => [
-        serviceKey,
-        {
-          storage_tags: { [ContentUpdateAction.ADD]: tags },
-          display_tags: { [ContentUpdateAction.ADD]: tags },
-        },
-      ]),
-    ),
+    tags: {
+      [SERVICE_KEY]: {
+        storage_tags: { [ContentUpdateAction.ADD]: tags },
+        display_tags: { [ContentUpdateAction.ADD]: tags },
+      },
+    },
   };
 }
 
@@ -309,128 +298,5 @@ describe("EditTagsModal autotag scope", () => {
       ),
     );
     expect(tagRow("cat").getByText("3/3")).not.toHaveAttribute("title");
-  });
-
-  it("filters the Edit Tags list by namespace", async () => {
-    renderModal(1, [
-      makeFile(1, ["cat", "character:alice", "creator:bob", "series:foo"]),
-    ]);
-
-    await waitFor(() =>
-      expect(screen.getByText("character:alice")).toBeInTheDocument(),
-    );
-
-    const select = screen.getByLabelText("Tag namespace");
-    expect(select).toBeInstanceOf(HTMLSelectElement);
-    if (!(select instanceof HTMLSelectElement)) return;
-
-    await waitFor(() =>
-      expect(
-        Array.from(select.options).map((option) => option.textContent),
-      ).toEqual([
-        "All namespaces",
-        "No namespace",
-        "character:",
-        "creator:",
-        "series:",
-      ]),
-    );
-
-    fireEvent.change(select, {
-      target: { value: namespaceFilterToSelectValue("character") },
-    });
-
-    expect(screen.getByText("character:alice")).toBeInTheDocument();
-    expect(screen.queryByText("cat")).not.toBeInTheDocument();
-    expect(screen.queryByText("creator:bob")).not.toBeInTheDocument();
-
-    fireEvent.change(select, {
-      target: { value: namespaceFilterToSelectValue("") },
-    });
-
-    expect(screen.getByText("cat")).toBeInTheDocument();
-    expect(screen.queryByText("character:alice")).not.toBeInTheDocument();
-  });
-
-  it("resets the namespace filter when switching tag services", async () => {
-    const otherServiceKey = "other-tags";
-    useServicesStore.setState({
-      services: {
-        [SERVICE_KEY]: {
-          name: "My Tags",
-          type: ServiceType.LOCAL_TAG,
-          type_pretty: "local tag service",
-        },
-        [otherServiceKey]: {
-          name: "Other Tags",
-          type: ServiceType.LOCAL_TAG,
-          type_pretty: "local tag service",
-        },
-      },
-    });
-
-    renderModal(1, [
-      makeFileWithServices(1, {
-        [SERVICE_KEY]: ["character:alice", "cat"],
-        [otherServiceKey]: ["creator:bob"],
-      }),
-    ]);
-
-    await waitFor(() =>
-      expect(screen.getByText("character:alice")).toBeInTheDocument(),
-    );
-
-    const select = screen.getByLabelText("Tag namespace");
-    if (!(select instanceof HTMLSelectElement)) {
-      throw new Error("Namespace select not found.");
-    }
-    fireEvent.change(select, {
-      target: { value: namespaceFilterToSelectValue("character") },
-    });
-    await waitFor(() =>
-      expect(screen.queryByText("cat")).not.toBeInTheDocument(),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Other Tags" }));
-
-    await waitFor(() =>
-      expect(screen.getByText("creator:bob")).toBeInTheDocument(),
-    );
-    expect(select.value).toBe(namespaceFilterToSelectValue(null));
-    expect(
-      Array.from(select.options).map((option) => option.textContent),
-    ).toEqual(["All namespaces", "creator:"]);
-  });
-
-  it("resets the namespace filter when its namespace disappears", async () => {
-    const { rerender } = renderModal(1, [makeFile(1, ["character:alice"])]);
-
-    await waitFor(() =>
-      expect(screen.getByText("character:alice")).toBeInTheDocument(),
-    );
-
-    const select = screen.getByLabelText("Tag namespace");
-    if (!(select instanceof HTMLSelectElement)) {
-      throw new Error("Namespace select not found.");
-    }
-    fireEvent.change(select, {
-      target: { value: namespaceFilterToSelectValue("character") },
-    });
-    expect(select.value).toBe(namespaceFilterToSelectValue("character"));
-
-    rerender(
-      <EditTagsModal
-        files={[makeFile(1, ["creator:bob"])]}
-        activeFileId={1}
-        onClose={() => {}}
-      />,
-    );
-
-    await waitFor(() =>
-      expect(screen.getByText("creator:bob")).toBeInTheDocument(),
-    );
-    await waitFor(() =>
-      expect(select.value).toBe(namespaceFilterToSelectValue(null)),
-    );
   });
 });

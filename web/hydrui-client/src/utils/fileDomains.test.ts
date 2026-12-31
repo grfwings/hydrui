@@ -6,6 +6,7 @@ import { ServiceType } from "@/constants/services";
 import {
   fetchFileMetadataInChunks,
   getEditableFileDomains,
+  getSearchFileDomains,
   moveFilesToDomain,
   planAddToDomain,
   planRemoveFromDomain,
@@ -42,6 +43,16 @@ describe("file domain planning", () => {
     expect(getEditableFileDomains(services)).toEqual([
       { serviceKey: "alpha", name: "Alpha" },
       { serviceKey: "beta", name: "Beta" },
+    ]);
+  });
+
+  it("offers search domains in Hydrus order", () => {
+    expect(getSearchFileDomains(services)).toEqual([
+      { serviceKey: "alpha", name: "Alpha" },
+      { serviceKey: "beta", name: "Beta" },
+      { serviceKey: "trash", name: "Trash" },
+      { serviceKey: "combined", name: "Combined" },
+      { serviceKey: "repository", name: "Repository" },
     ]);
   });
 
