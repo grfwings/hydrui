@@ -12,6 +12,14 @@ function uploadsPageName(fileCount: number) {
   return `${UPLOADS_PAGE_NAME} (${fileCount})`;
 }
 
+type UploadOutcome = "success" | "failed" | "vetoed" | "cancelled" | "error";
+
+interface UploadFileResult {
+  fileId: number | null;
+  outcome: UploadOutcome;
+  failureDetail?: string;
+}
+
 /**
  * Create the Uploads page or reveal the existing one and add the newly
  * uploaded files to it. Each upload batch appends to the same page until the
@@ -47,52 +55,36 @@ export async function revealUploadsPage(fileIds: number[]): Promise<void> {
 }
 
 /**
- * Upload one file and return its Hydrus file id, or null if it was not
- * imported. Shared by drag-and-drop in PageView and the top bar upload button.
+ * Upload one file without touching notifications directly; the batch caller
+ * owns the single shared progress toast.
  */
-async function uploadFile(file: File): Promise<number | null> {
-  const { addToast, removeToast, updateToastProgress } =
-    useToastStore.getState().actions;
-
-  let abortController: AbortController | null = null;
-  if (typeof AbortController !== "undefined") {
-    abortController = new AbortController();
-  }
-
-  const toastId = addToast(`Uploading ${file.name}...`, "info", {
-    duration: false,
-    actions: [
-      {
-        variant: "danger",
-        label: "Cancel",
-        callback: () => {
-          abortController?.abort();
-          removeToast(toastId);
-        },
-      },
-    ],
-  });
-
+async function uploadFile(
+  file: File,
+  abortController: AbortController | null,
+  onProgress: (progress: number) => void,
+): Promise<UploadFileResult> {
   try {
     const response = await client.uploadFile(
       file,
-      (progress) => {
-        updateToastProgress(toastId, progress);
-      },
+      onProgress,
       abortController?.signal,
     );
 
     const note = response.note ? `: ${response.note}` : "";
     if (response.status === UPLOAD_FAILED_STATUS) {
-      addToast(`Failed to upload ${file.name}${note}`, "error");
-      return null;
+      return {
+        fileId: null,
+        outcome: "failed",
+        failureDetail: `${file.name}${note}`,
+      };
     }
     if (response.status === UPLOAD_VETOED_STATUS) {
-      addToast(`Upload vetoed for ${file.name}${note}`, "warning");
-      return null;
+      return {
+        fileId: null,
+        outcome: "vetoed",
+        failureDetail: `${file.name}${note}`,
+      };
     }
-
-    addToast(`Uploaded ${file.name}${note}`, "success");
 
     try {
       const identifiers = await client.getFileIdsByHashes([response.hash]);
@@ -101,34 +93,153 @@ async function uploadFile(file: File): Promise<number | null> {
         console.warn(
           `Hydrus API did not return file id for hash ${response.hash}`,
         );
-        return null;
+        return {
+          fileId: null,
+          outcome: "failed",
+          failureDetail: `${file.name}: could not resolve file id`,
+        };
       }
-      return fileId;
+      return { fileId, outcome: "success" };
     } catch (error) {
       console.warn(
         `Failed to resolve file id for uploaded hash ${response.hash}:`,
         error,
       );
-      return null;
+      return {
+        fileId: null,
+        outcome: "failed",
+        failureDetail: `${file.name}: ${error}`,
+      };
     }
   } catch (error) {
-    if (!(error instanceof Error && error.message === "Upload aborted")) {
-      addToast(`Error uploading ${file.name}: ${error}`, "error");
+    if (error instanceof Error && error.message === "Upload aborted") {
+      return { fileId: null, outcome: "cancelled" };
     }
-    return null;
-  } finally {
-    removeToast(toastId);
+    return {
+      fileId: null,
+      outcome: "error",
+      failureDetail: `${file.name}: ${error}`,
+    };
   }
 }
 
-/** Upload files one at a time, then show them together on the Uploads page. */
+/** Upload files one at a time behind a single shared progress notification. */
 export async function uploadFiles(files: File[]): Promise<void> {
+  if (files.length === 0) {
+    return;
+  }
+
+  const { addToast, removeToast, updateToastMessage, updateToastProgress } =
+    useToastStore.getState().actions;
+
+  const totalFiles = files.length;
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  let completedBytes = 0;
+
+  let cancelled = false;
+  let currentAbortController: AbortController | null = null;
+
+  const toastId = addToast(`Uploading (1/${totalFiles})`, "info", {
+    duration: false,
+    progress: 0,
+    actions: [
+      {
+        variant: "danger",
+        label: "Cancel",
+        callback: () => {
+          cancelled = true;
+          currentAbortController?.abort();
+        },
+      },
+    ],
+  });
+
   const uploadedFileIds: number[] = [];
-  for (const file of files) {
-    const fileId = await uploadFile(file);
-    if (fileId !== null) {
-      uploadedFileIds.push(fileId);
+  const failureDetails: string[] = [];
+  let failedCount = 0;
+  let lastFailureOutcome: UploadOutcome = "failed";
+
+  for (const [index, file] of files.entries()) {
+    if (cancelled) {
+      break;
     }
+
+    updateToastMessage(toastId, `Uploading (${index + 1}/${totalFiles})`);
+    currentAbortController =
+      typeof AbortController !== "undefined" ? new AbortController() : null;
+
+    const result = await uploadFile(
+      file,
+      currentAbortController,
+      (progress) => {
+        const overallProgress =
+          totalBytes > 0
+            ? ((completedBytes + (progress / 100) * file.size) / totalBytes) *
+              100
+            : ((index + progress / 100) / totalFiles) * 100;
+        updateToastProgress(
+          toastId,
+          Math.min(100, Math.max(0, overallProgress)),
+        );
+      },
+    );
+
+    if (result.outcome === "cancelled") {
+      cancelled = true;
+      break;
+    }
+
+    if (result.outcome === "success" && result.fileId !== null) {
+      uploadedFileIds.push(result.fileId);
+    } else {
+      failedCount += 1;
+      lastFailureOutcome = result.outcome;
+      if (result.failureDetail) {
+        failureDetails.push(result.failureDetail);
+      }
+    }
+
+    completedBytes += file.size;
+    updateToastProgress(
+      toastId,
+      totalBytes > 0
+        ? Math.min(100, (completedBytes / totalBytes) * 100)
+        : ((index + 1) / totalFiles) * 100,
+    );
+  }
+
+  removeToast(toastId);
+
+  if (cancelled) {
+    addToast(
+      `Upload cancelled (${uploadedFileIds.length}/${totalFiles} uploaded)`,
+      "warning",
+    );
+  } else if (failedCount > 0) {
+    if (uploadedFileIds.length > 0) {
+      addToast(
+        `Uploaded ${uploadedFileIds.length} of ${totalFiles} files (${failedCount} failed or skipped)`,
+        "warning",
+      );
+    } else if (totalFiles === 1 && failureDetails[0]) {
+      const prefix =
+        lastFailureOutcome === "vetoed"
+          ? "Upload vetoed for"
+          : lastFailureOutcome === "error"
+            ? "Error uploading"
+            : "Failed to upload";
+      addToast(
+        `${prefix} ${failureDetails[0]}`,
+        lastFailureOutcome === "vetoed" ? "warning" : "error",
+      );
+    } else {
+      addToast(`No files uploaded (${failedCount} failed or skipped)`, "error");
+    }
+  } else {
+    addToast(
+      `Uploaded ${totalFiles} file${totalFiles === 1 ? "" : "s"}`,
+      "success",
+    );
   }
 
   if (uploadedFileIds.length > 0) {
