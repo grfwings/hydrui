@@ -68,7 +68,7 @@ import { usePreferencesStore } from "@/store/preferencesStore";
 import { useSearchStore } from "@/store/searchStore";
 import { useServicesStore } from "@/store/servicesStore";
 import { useToastStore } from "@/store/toastStore";
-import { uploadFilesToPage } from "@/utils/fileUpload";
+import { uploadFiles } from "@/utils/fileUpload";
 import { isServerMode } from "@/utils/modes";
 
 import { PageSearchBar } from "./PageSearchBar";
@@ -888,7 +888,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     const handleDrop = (event: DragEvent) => {
       event.preventDefault();
       const files = Array.from(event.dataTransfer?.files ?? []);
-      void uploadFilesToPage(files, pageKey, pageType);
+      void uploadFiles(files);
     };
 
     const handleDragOver = (event: DragEvent) => {
@@ -915,7 +915,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       window.removeEventListener("dragover", handleDragOver);
       window.removeEventListener("dragenter", handleDragEnter);
     };
-  }, [pageKey, pageType]);
+  }, []);
 
   // Handle click outside of file items
   useEffect(() => {
