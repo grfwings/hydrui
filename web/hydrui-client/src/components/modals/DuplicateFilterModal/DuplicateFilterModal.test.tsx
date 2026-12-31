@@ -1,0 +1,242 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { FileRelationship } from "@/constants/relationships";
+import { ServiceType } from "@/constants/services";
+import { useServicesStore } from "@/store/servicesStore";
+import { useToastStore } from "@/store/toastStore";
+
+import DuplicateFilterModal from "./DuplicateFilterModal";
+
+const HASH_A = "a".repeat(64);
+const HASH_B = "b".repeat(64);
+const HASH_C = "c".repeat(64);
+const HASH_D = "d".repeat(64);
+
+const mocks = vi.hoisted(() => ({
+  getPotentialsCount: vi.fn(),
+  getPotentialPairs: vi.fn(),
+  getFileMetadataByHashes: vi.fn(),
+  setFileRelationships: vi.fn(),
+  searchTags: vi.fn(),
+}));
+
+vi.mock("focus-trap-react", () => ({
+  FocusTrap: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("@/components/widgets/FileViewer/FileViewer", () => ({
+  default: ({ fileId }: { fileId: number }) => (
+    <div data-testid={`viewer-${fileId}`}>Viewer {fileId}</div>
+  ),
+}));
+
+vi.mock("@/store/apiStore", () => ({
+  client: {
+    getPotentialsCount: mocks.getPotentialsCount,
+    getPotentialPairs: mocks.getPotentialPairs,
+    getFileMetadataByHashes: mocks.getFileMetadataByHashes,
+    setFileRelationships: mocks.setFileRelationships,
+    searchTags: mocks.searchTags,
+  },
+  useApiStore: {
+    subscribe: () => () => {},
+  },
+}));
+
+function metadata(fileId: number, hash: string) {
+  return {
+    file_id: fileId,
+    hash,
+    size: fileId * 1000,
+    mime: "image/jpeg",
+    width: 800,
+    height: 600,
+    file_services: { current: {} },
+  };
+}
+
+async function renderReadyToStart(count = 1) {
+  mocks.getPotentialsCount.mockResolvedValue({
+    version: 1,
+    hydrus_version: 1,
+    potential_duplicates_count: count,
+  });
+  const onClose = vi.fn();
+  render(<DuplicateFilterModal onClose={onClose} />);
+  await screen.findByText(
+    `${count} potential duplicate pair${count === 1 ? "" : "s"} found.`,
+  );
+  return onClose;
+}
+
+describe("DuplicateFilterModal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useServicesStore.setState({
+      services: {
+        "irl-files": {
+          name: "irl files",
+          type: ServiceType.LOCAL_FILE_DOMAIN,
+          type_pretty: "local file domain",
+        },
+      },
+    });
+    mocks.getPotentialsCount.mockResolvedValue({
+      version: 1,
+      hydrus_version: 1,
+      potential_duplicates_count: 1,
+    });
+    mocks.getPotentialPairs.mockResolvedValue({
+      version: 1,
+      hydrus_version: 1,
+      potential_duplicate_pairs: [[HASH_A, HASH_B]],
+    });
+    mocks.getFileMetadataByHashes.mockImplementation(
+      async ([hashA, hashB]: string[]) => ({
+        version: 1,
+        hydrus_version: 1,
+        metadata: [
+          metadata(hashA === HASH_A ? 1 : 3, hashA ?? HASH_A),
+          metadata(hashB === HASH_B ? 2 : 4, hashB ?? HASH_B),
+        ],
+      }),
+    );
+    mocks.setFileRelationships.mockResolvedValue(undefined);
+    mocks.searchTags.mockResolvedValue({ tags: [] });
+    vi.spyOn(useToastStore.getState().actions, "addToast").mockReturnValue(
+      "toast",
+    );
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("starts filtering and applies left-better delete-right", async () => {
+    const onClose = await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+
+    await screen.findByText("File One");
+    await screen.findByTestId("viewer-1");
+    expect(mocks.getPotentialPairs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        max_num_pairs: 50,
+        potentials_search_type: 0,
+        pixel_duplicates: 1,
+        max_hamming_distance: 4,
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "File One is better & delete other",
+      }),
+    );
+    expect(screen.getByText("Batch complete")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply & finish" }));
+
+    await waitFor(() =>
+      expect(mocks.setFileRelationships).toHaveBeenCalledWith({
+        relationships: [
+          {
+            hash_a: HASH_A,
+            hash_b: HASH_B,
+            relationship: FileRelationship.A_BETTER,
+            do_default_content_merge: true,
+            delete_b: true,
+          },
+        ],
+      }),
+    );
+    expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("supports going back before applying and changing the decision", async () => {
+    const onClose = await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.getByText("Batch complete")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByTestId("viewer-1");
+    fireEvent.click(screen.getByRole("button", { name: "Same quality" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply & finish" }));
+
+    await waitFor(() =>
+      expect(mocks.setFileRelationships).toHaveBeenCalledWith({
+        relationships: [
+          {
+            hash_a: HASH_A,
+            hash_b: HASH_B,
+            relationship: FileRelationship.SAME_QUALITY,
+            do_default_content_merge: true,
+          },
+        ],
+      }),
+    );
+    expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("can keep both files when marking a better file", async () => {
+    const onClose = await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    fireEvent.click(
+      screen.getByLabelText(
+        "Delete the worse file when choosing which is better",
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "File Two is better (keep both)" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply & finish" }));
+
+    await waitFor(() =>
+      expect(mocks.setFileRelationships).toHaveBeenCalledWith({
+        relationships: [
+          {
+            hash_a: HASH_B,
+            hash_b: HASH_A,
+            relationship: FileRelationship.A_BETTER,
+            do_default_content_merge: true,
+          },
+        ],
+      }),
+    );
+    expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("disables starting when there are no potential pairs", async () => {
+    await renderReadyToStart(0);
+    expect(
+      screen.getByRole("button", { name: "Start Filtering" }),
+    ).toBeDisabled();
+  });
+
+  it("fetches the next batch after applying and continues", async () => {
+    mocks.getPotentialPairs
+      .mockResolvedValueOnce({
+        version: 1,
+        hydrus_version: 1,
+        potential_duplicate_pairs: [[HASH_A, HASH_B]],
+      })
+      .mockResolvedValueOnce({
+        version: 1,
+        hydrus_version: 1,
+        potential_duplicate_pairs: [[HASH_C, HASH_D]],
+      });
+    await renderReadyToStart(2);
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+    fireEvent.click(screen.getByRole("button", { name: "Not related" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply & continue" }));
+
+    await waitFor(() => expect(mocks.setFileRelationships).toHaveBeenCalled());
+    await screen.findByTestId("viewer-3");
+    expect(mocks.getPotentialPairs).toHaveBeenCalledTimes(2);
+  });
+});

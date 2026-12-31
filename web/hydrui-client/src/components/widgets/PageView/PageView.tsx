@@ -19,6 +19,7 @@ import {
   PlusIcon,
   QueueListIcon,
   ShareIcon,
+  Square2StackIcon,
   TagIcon,
   TrashIcon,
   WrenchScrewdriverIcon,
@@ -40,6 +41,7 @@ import ArchiveDeleteFilterModal from "@/components/modals/ArchiveDeleteFilterMod
 import BatchAutoTagModal from "@/components/modals/BatchAutoTagModal/BatchAutoTagModal";
 import ConfirmModal from "@/components/modals/ConfirmModal/ConfirmModal";
 import DownloadQueueModal from "@/components/modals/DownloadQueueModal/DownloadQueueModal";
+import DuplicateFilterModal from "@/components/modals/DuplicateFilterModal/DuplicateFilterModal";
 import EditNotesModal from "@/components/modals/EditNotesModal/EditNotesModal";
 import EditTagsModal from "@/components/modals/EditTagsModal/EditTagsModal";
 import EditUrlsModal from "@/components/modals/EditUrlsModal/EditUrlsModal";
@@ -221,6 +223,7 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     useState(false);
   const [showExpressionSortModal, setShowExpressionSortModal] = useState(false);
   const [showArchiveDeleteFilter, setShowArchiveDeleteFilter] = useState(false);
+  const [showDuplicateFilter, setShowDuplicateFilter] = useState(false);
   const [archiveDeleteFilterFiles, setArchiveDeleteFilterFiles] = useState<
     FileMetadata[]
   >([]);
@@ -255,7 +258,8 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
     showConfirmDeleteModal ||
     showExpressionFilterModal ||
     showExpressionSortModal ||
-    showArchiveDeleteFilter;
+    showArchiveDeleteFilter ||
+    showDuplicateFilter;
 
   const isImporterPage =
     pageType === "hydrus" &&
@@ -598,6 +602,12 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
       label: "Archive/Delete Filter",
       icon: <FunnelIcon />,
       onClick: launchArchiveDeleteFilter,
+    },
+    {
+      id: "duplicate-filter",
+      label: "Duplicate Filter",
+      icon: <Square2StackIcon />,
+      onClick: () => setShowDuplicateFilter(true),
     },
     {
       id: "divider5",
@@ -2584,6 +2594,17 @@ const PageViewImpl: React.FC<PageViewProps> = ({ pageKey }) => {
           files={archiveDeleteFilterFiles}
           excludedCount={archiveDeleteFilterExcludedCount}
           onClose={closeArchiveDeleteFilter}
+        />
+      )}
+
+      {showDuplicateFilter && (
+        <DuplicateFilterModal
+          onClose={(didApply) => {
+            setShowDuplicateFilter(false);
+            if (didApply) {
+              void refreshPage(pageKey, pageType);
+            }
+          }}
         />
       )}
     </div>

@@ -563,6 +563,39 @@ export interface SetFileRelationshipsRequest {
   relationships: FileRelationshipPair[];
 }
 
+export interface PotentialsSearchParams extends FileDomainParam {
+  tag_service_key_1?: string;
+  tags_1?: string[];
+  tag_service_key_2?: string;
+  tags_2?: string[];
+  potentials_search_type?: number;
+  pixel_duplicates?: number;
+  max_hamming_distance?: number;
+}
+
+export interface PotentialPairsParams extends PotentialsSearchParams {
+  max_num_pairs?: number;
+  group_mode?: boolean;
+  duplicate_pair_sort_type?: number;
+  duplicate_pair_sort_asc?: boolean;
+}
+
+export const PotentialsCountResponseSchema = z.extend(ApiResponseSchema, {
+  potential_duplicates_count: z.number(),
+});
+
+export type PotentialsCountResponse = z.infer<
+  typeof PotentialsCountResponseSchema
+>;
+
+export const PotentialPairsResponseSchema = z.extend(ApiResponseSchema, {
+  potential_duplicate_pairs: z.array(z.tuple([z.string(), z.string()])),
+});
+
+export type PotentialPairsResponse = z.infer<
+  typeof PotentialPairsResponseSchema
+>;
+
 export type SetKingsRequest = FilesParam;
 
 // Ratings

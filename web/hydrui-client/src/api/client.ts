@@ -43,6 +43,12 @@ import {
   PageResponseSchema,
   PopupsResponse,
   PopupsResponseSchema,
+  PotentialPairsParams,
+  PotentialPairsResponse,
+  PotentialPairsResponseSchema,
+  PotentialsCountResponse,
+  PotentialsCountResponseSchema,
+  PotentialsSearchParams,
   RefreshPageRequest,
   SearchFilesParams,
   SearchFilesResponse,
@@ -624,6 +630,34 @@ export class HydrusClient {
     return this.postEmpty("/manage_file_relationships/set_file_relationships", {
       body,
     });
+  }
+
+  /**
+   * Count remaining potential duplicate pairs for a search context.
+   */
+  async getPotentialsCount(
+    params: PotentialsSearchParams,
+    signal?: AbortSignal,
+  ): Promise<PotentialsCountResponse> {
+    return this.get(
+      "/manage_file_relationships/get_potentials_count",
+      PotentialsCountResponseSchema,
+      { params, signal },
+    );
+  }
+
+  /**
+   * Fetch a batch of potential duplicate pairs for the filtering workflow.
+   */
+  async getPotentialPairs(
+    params: PotentialPairsParams,
+    signal?: AbortSignal,
+  ): Promise<PotentialPairsResponse> {
+    return this.get(
+      "/manage_file_relationships/get_potential_pairs",
+      PotentialPairsResponseSchema,
+      { params, signal },
+    );
   }
 
   /**

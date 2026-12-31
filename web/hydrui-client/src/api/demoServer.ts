@@ -595,6 +595,13 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
   // the demo undelete handler.
   private trashedFileDomains: Record<number, string[]> = {};
 
+  private potentialPairs: Array<[string, string]> = [
+    [
+      "9df84a3cff6f8a3f7d912c85d6d993f55085a4e29965b9f6f2a87336d972bd79",
+      "f1f9478cbf233ff17fc25359246e2303b3ab7c673baeccde328acdcc0d08a6c5",
+    ],
+  ];
+
   //
   // Demo helpers
   //
@@ -984,6 +991,21 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
       0,
       page_info.media.hash_ids.length,
       ...new Set([...page_info.media.hash_ids, ...files]),
+    );
+    return emptyResponse();
+  }
+
+  private async setFileRelationships(body: Blob) {
+    const request = JSON.parse(await body.text()) as {
+      relationships?: { hash_a?: string; hash_b?: string }[];
+    };
+    const decidedKeys = new Set(
+      (request.relationships ?? []).map(({ hash_a, hash_b }) =>
+        [hash_a ?? "", hash_b ?? ""].sort().join(":"),
+      ),
+    );
+    this.potentialPairs = this.potentialPairs.filter(
+      ([hashA, hashB]) => !decidedKeys.has([hashA, hashB].sort().join(":")),
     );
     return emptyResponse();
   }
@@ -1746,6 +1768,20 @@ Attribution: (c) copyright Blender Foundation | www.bigbuckbunny.org
         return this.unarchiveFiles(body);
       case "/edit_ratings/set_rating":
         return this.setRating(body);
+      case "/manage_file_relationships/get_potentials_count":
+        return jsonResponse({
+          potential_duplicates_count: this.potentialPairs.length,
+        });
+      case "/manage_file_relationships/get_potential_pairs": {
+        const maxNumPairs =
+          this.intParam(url.searchParams, "max_num_pairs") ??
+          this.potentialPairs.length;
+        return jsonResponse({
+          potential_duplicate_pairs: this.potentialPairs.slice(0, maxNumPairs),
+        });
+      }
+      case "/manage_file_relationships/set_file_relationships":
+        return this.setFileRelationships(body);
       case "/manage_pages/refresh_page":
         return emptyResponse();
       default:
