@@ -19,6 +19,7 @@ import DemoModal from "@/components/modals/DemoModal/DemoModal";
 import NewPageChooserModal from "@/components/modals/NewPageModal/NewPageChooserModal";
 import SettingsModal from "@/components/modals/SettingsModal/SettingsModal";
 import TranscriptionTranscriptModal from "@/components/modals/TranscriptionTranscriptModal/TranscriptionTranscriptModal";
+import UploadFailuresModal from "@/components/modals/UploadFailuresModal/UploadFailuresModal";
 import PopupPanel from "@/components/panels/PopupPanel/PopupPanel";
 import BottomSheet from "@/components/widgets/BottomSheet/BottomSheet";
 import ContextMenu from "@/components/widgets/Menu/ContextMenu";
@@ -345,6 +346,7 @@ const MainScreen = () => {
       <ContextMenu />
       <ToastContainer />
       <TranscriptionTranscriptModal />
+      <UploadFailuresModal />
       {showAboutModal && (
         <AboutModal onClose={() => setShowAboutModal(false)} />
       )}

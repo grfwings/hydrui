@@ -1,6 +1,7 @@
 import { client } from "@/store/apiStore";
 import { usePageStore } from "@/store/pageStore";
 import { useToastStore } from "@/store/toastStore";
+import { type UploadFailure, useUploadStore } from "@/store/uploadStore";
 
 const UPLOAD_FAILED_STATUS = 4;
 const UPLOAD_VETOED_STATUS = 7;
@@ -17,6 +18,7 @@ type UploadOutcome = "success" | "failed" | "vetoed" | "cancelled" | "error";
 interface UploadFileResult {
   fileId: number | null;
   outcome: UploadOutcome;
+  failure?: UploadFailure;
   failureDetail?: string;
 }
 
@@ -75,6 +77,11 @@ async function uploadFile(
       return {
         fileId: null,
         outcome: "failed",
+        failure: {
+          filename: file.name,
+          reason: response.note?.trim() || "Upload failed",
+          outcome: "failed",
+        },
         failureDetail: `${file.name}${note}`,
       };
     }
@@ -82,6 +89,11 @@ async function uploadFile(
       return {
         fileId: null,
         outcome: "vetoed",
+        failure: {
+          filename: file.name,
+          reason: response.note?.trim() || "Upload vetoed",
+          outcome: "vetoed",
+        },
         failureDetail: `${file.name}${note}`,
       };
     }
@@ -96,6 +108,11 @@ async function uploadFile(
         return {
           fileId: null,
           outcome: "failed",
+          failure: {
+            filename: file.name,
+            reason: "Could not resolve file id",
+            outcome: "failed",
+          },
           failureDetail: `${file.name}: could not resolve file id`,
         };
       }
@@ -108,6 +125,11 @@ async function uploadFile(
       return {
         fileId: null,
         outcome: "failed",
+        failure: {
+          filename: file.name,
+          reason: `${error}`,
+          outcome: "failed",
+        },
         failureDetail: `${file.name}: ${error}`,
       };
     }
@@ -118,6 +140,11 @@ async function uploadFile(
     return {
       fileId: null,
       outcome: "error",
+      failure: {
+        filename: file.name,
+        reason: `${error}`,
+        outcome: "error",
+      },
       failureDetail: `${file.name}: ${error}`,
     };
   }
@@ -155,6 +182,7 @@ export async function uploadFiles(files: File[]): Promise<void> {
   });
 
   const uploadedFileIds: number[] = [];
+  const failures: UploadFailure[] = [];
   const failureDetails: string[] = [];
   let failedCount = 0;
   let lastFailureOutcome: UploadOutcome = "failed";
@@ -194,6 +222,9 @@ export async function uploadFiles(files: File[]): Promise<void> {
     } else {
       failedCount += 1;
       lastFailureOutcome = result.outcome;
+      if (result.failure) {
+        failures.push(result.failure);
+      }
       if (result.failureDetail) {
         failureDetails.push(result.failureDetail);
       }
@@ -210,14 +241,53 @@ export async function uploadFiles(files: File[]): Promise<void> {
 
   removeToast(toastId);
 
+  const batchFailures = [...failures];
+
+  let summaryToastId = "";
+  const summaryFailureActions =
+    failures.length > 0 && totalFiles > 1
+      ? [
+          {
+            label: "Details",
+            variant: "primary" as const,
+            callback: () => {
+              useUploadStore.getState().actions.openModal(batchFailures);
+            },
+          },
+          {
+            label: "Dismiss",
+            variant: "muted" as const,
+            callback: () => {
+              if (summaryToastId) {
+                removeToast(summaryToastId);
+              }
+            },
+          },
+        ]
+      : undefined;
+
+  const addSummaryToast = (
+    message: string,
+    type: "warning" | "error" | "success",
+  ) => {
+    if (summaryFailureActions) {
+      summaryToastId = addToast(message, type, {
+        duration: false,
+        actions: summaryFailureActions,
+      });
+    } else {
+      summaryToastId = addToast(message, type);
+    }
+  };
+
   if (cancelled) {
-    addToast(
+    addSummaryToast(
       `Upload cancelled (${uploadedFileIds.length}/${totalFiles} uploaded)`,
       "warning",
     );
   } else if (failedCount > 0) {
     if (uploadedFileIds.length > 0) {
-      addToast(
+      addSummaryToast(
         `Uploaded ${uploadedFileIds.length} of ${totalFiles} files (${failedCount} failed or skipped)`,
         "warning",
       );
@@ -233,10 +303,13 @@ export async function uploadFiles(files: File[]): Promise<void> {
         lastFailureOutcome === "vetoed" ? "warning" : "error",
       );
     } else {
-      addToast(`No files uploaded (${failedCount} failed or skipped)`, "error");
+      addSummaryToast(
+        `No files uploaded (${failedCount} failed or skipped)`,
+        "error",
+      );
     }
   } else {
-    addToast(
+    addSummaryToast(
       `Uploaded ${totalFiles} file${totalFiles === 1 ? "" : "s"}`,
       "success",
     );
