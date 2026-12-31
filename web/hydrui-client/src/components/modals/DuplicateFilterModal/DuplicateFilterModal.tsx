@@ -122,6 +122,7 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
   }>({});
   const [metadataLoading, setMetadataLoading] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [activeSide, setActiveSide] = useState<"a" | "b">("a");
   const [pairLoading, setPairLoading] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
   const [finishMode, setFinishMode] = useState(false);
@@ -141,6 +142,9 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
   );
   const pairReady =
     !metadataLoading && metadata.a !== undefined && metadata.b !== undefined;
+  const activeFile = activeSide === "a" ? metadata.a : metadata.b;
+  const activeTitle = activeSide === "a" ? "File One" : "File Two";
+  const otherTitle = activeSide === "a" ? "File Two" : "File One";
 
   // Live count on the preparation screen.
   useEffect(() => {
@@ -217,6 +221,10 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
     void loadNextBatch();
   }, [count, countLoading, loadNextBatch, pairLoading]);
 
+  useEffect(() => {
+    setActiveSide("a");
+  }, [currentPair]);
+
   // Load metadata for the currently displayed pair.
   useEffect(() => {
     if (stage !== "filter" || !currentPair) {
@@ -270,6 +278,22 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
       controller?.abort();
     };
   }, [stage, currentPair]);
+
+  const handleViewerClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest("button, a, input, select, textarea, video")
+      ) {
+        return;
+      }
+      if (metadata.a && metadata.b) {
+        setActiveSide((current) => (current === "a" ? "b" : "a"));
+      }
+    },
+    [metadata.a, metadata.b],
+  );
 
   const recordDecision = useCallback(
     (action: DuplicateFilterAction) => {
@@ -420,6 +444,8 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
           Backspace: handleBack,
           "1": () => recordDecision(getBetterAction("a", deleteWorse)),
           "2": () => recordDecision(getBetterAction("b", deleteWorse)),
+          ArrowLeft: () => setActiveSide("a"),
+          ArrowRight: () => setActiveSide("b"),
           s: () => recordDecision("same-quality"),
           a: () => recordDecision("alternates"),
           n: () => recordDecision("not-related"),
@@ -446,54 +472,6 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
       recordDecision,
       stage,
     ]),
-  );
-
-  const renderPane = (
-    side: "a" | "b",
-    title: string,
-    file: FileMetadata | undefined,
-  ) => (
-    <section className="duplicate-filter-pane" aria-label={title}>
-      <div className="duplicate-filter-pane-header">
-        <div className="duplicate-filter-pane-title">{title}</div>
-        {file ? (
-          <FileSummary file={file} services={services} />
-        ) : (
-          <div className="duplicate-filter-pane-subtitle">
-            {metadataLoading ? "Loading metadata…" : "Metadata unavailable"}
-          </div>
-        )}
-      </div>
-      <div className="duplicate-filter-pane-viewer">
-        {file ? (
-          <FileViewer
-            fileId={file.file_id}
-            fileData={file}
-            autoPlay={false}
-            loop={false}
-          />
-        ) : metadataLoading ? (
-          <div className="duplicate-filter-pane-loading">
-            <div className="page-loading-spinner"></div>
-          </div>
-        ) : (
-          <div className="duplicate-filter-pane-empty">
-            {metadataError ?? "No file to display."}
-          </div>
-        )}
-      </div>
-      <div className="duplicate-filter-pane-footer">
-        <PushButton
-          variant={deleteWorse ? "danger" : "primary"}
-          onClick={() => recordDecision(getBetterAction(side, deleteWorse))}
-          disabled={!file || isApplying || metadataLoading}
-          className="duplicate-filter-pane-action"
-        >
-          {title} is better
-          {deleteWorse ? " & delete other" : " (keep both)"}
-        </PushButton>
-      </div>
-    </section>
   );
 
   return (
@@ -778,9 +756,110 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
                 <span>Skipped: {decisionCounts.skipped}</span>
               </div>
             </div>
-            <div className="duplicate-filter-compare">
-              {renderPane("a", "File One", metadata.a)}
-              {renderPane("b", "File Two", metadata.b)}
+            <div
+              className="duplicate-filter-single"
+              data-active-side={activeSide}
+            >
+              <div className="duplicate-filter-viewer-toolbar">
+                <div
+                  className="duplicate-filter-side-tabs"
+                  role="tablist"
+                  aria-label="File to compare"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSide === "a"}
+                    className={`duplicate-filter-side-tab ${activeSide === "a" ? "is-active" : ""}`}
+                    onClick={() => setActiveSide("a")}
+                  >
+                    File One
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSide === "b"}
+                    className={`duplicate-filter-side-tab ${activeSide === "b" ? "is-active" : ""}`}
+                    onClick={() => setActiveSide("b")}
+                  >
+                    File Two
+                  </button>
+                </div>
+                {activeFile ? (
+                  <FileSummary file={activeFile} services={services} />
+                ) : (
+                  <div className="duplicate-filter-pane-subtitle">
+                    {metadataLoading
+                      ? "Loading metadata…"
+                      : "Metadata unavailable"}
+                  </div>
+                )}
+              </div>
+              <div
+                className="duplicate-filter-single-viewer"
+                onClick={handleViewerClick}
+                title={`Tap or click to switch to ${otherTitle}`}
+              >
+                {metadataLoading ? (
+                  <div className="duplicate-filter-viewer-loading">
+                    <div className="page-loading-spinner"></div>
+                  </div>
+                ) : (
+                  <>
+                    {metadata.a && (
+                      <div
+                        className={`duplicate-filter-viewer-layer ${activeSide === "a" ? "is-active" : ""}`}
+                        aria-hidden={activeSide !== "a"}
+                      >
+                        <FileViewer
+                          fileId={metadata.a.file_id}
+                          fileData={metadata.a}
+                          autoPlay={false}
+                          loop={false}
+                        />
+                      </div>
+                    )}
+                    {metadata.b && (
+                      <div
+                        className={`duplicate-filter-viewer-layer ${activeSide === "b" ? "is-active" : ""}`}
+                        aria-hidden={activeSide !== "b"}
+                      >
+                        <FileViewer
+                          fileId={metadata.b.file_id}
+                          fileData={metadata.b}
+                          autoPlay={false}
+                          loop={false}
+                        />
+                      </div>
+                    )}
+                    {!metadata.a && !metadata.b && (
+                      <div className="duplicate-filter-viewer-empty">
+                        {metadataError ?? "No file to display."}
+                      </div>
+                    )}
+                    {metadata.a && metadata.b && (
+                      <div
+                        className="duplicate-filter-tap-hint"
+                        aria-hidden="true"
+                      >
+                        Tap / click to switch to {otherTitle}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="duplicate-filter-single-footer">
+                <PushButton
+                  variant={deleteWorse ? "danger" : "primary"}
+                  onClick={() =>
+                    recordDecision(getBetterAction(activeSide, deleteWorse))
+                  }
+                  disabled={isApplying || !pairReady}
+                >
+                  {activeTitle} is better
+                  {deleteWorse ? " & delete other" : " (keep both)"}
+                </PushButton>
+              </div>
             </div>
             {metadataError && (
               <div className="duplicate-filter-error" role="alert">

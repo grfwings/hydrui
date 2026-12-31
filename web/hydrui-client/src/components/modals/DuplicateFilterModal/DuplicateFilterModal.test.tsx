@@ -189,6 +189,10 @@ describe("DuplicateFilterModal", () => {
         "Delete the worse file when choosing which is better",
       ),
     );
+    fireEvent.click(screen.getByTestId("viewer-1"));
+    expect(
+      screen.getByRole("button", { name: "File Two is better (keep both)" }),
+    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "File Two is better (keep both)" }),
     );
@@ -207,6 +211,37 @@ describe("DuplicateFilterModal", () => {
       }),
     );
     expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("shows one comparison file at a time and switches on tap", async () => {
+    await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    const single = document.querySelector(".duplicate-filter-single");
+    expect(single).toHaveAttribute("data-active-side", "a");
+    expect(
+      screen.getByRole("button", {
+        name: "File One is better & delete other",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "File Two is better & delete other",
+      }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("viewer-1"));
+
+    expect(single).toHaveAttribute("data-active-side", "b");
+    expect(
+      screen.getByRole("button", {
+        name: "File Two is better & delete other",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Tap / click to switch to File One"),
+    ).toBeInTheDocument();
   });
 
   it("updates preparation options without losing event values", async () => {
