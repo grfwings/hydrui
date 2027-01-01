@@ -177,6 +177,12 @@
   overflow-wrap: anywhere;
 }
 
+.import-folders-counts {
+  color: var(--color-gray-200);
+  font-size: var(--text-xs, 0.75rem);
+  overflow-wrap: anywhere;
+}
+
 .import-folders-schedule {
   color: var(--color-gray-400);
   font-size: var(--text-xs, 0.75rem);

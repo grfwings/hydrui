@@ -6,7 +6,17 @@ import { ImportFoldersResponse } from "@/api/types";
 import PushButton from "@/components/widgets/PushButton/PushButton";
 import { client } from "@/store/apiStore";
 import { useToastActions } from "@/store/toastStore";
-import { formatImportFolderSchedule } from "@/utils/importFolders";
+import {
+  EMPTY_IMPORT_FOLDER_COUNTS,
+  formatImportFolderCheckingMessage,
+  formatImportFolderCounts,
+  formatImportFolderProgressMessage,
+  formatImportFolderSchedule,
+  formatImportFolderTimeoutMessage,
+  getImportFolderProgressPercent,
+  pollImportFolderCheck,
+  summarizeImportFolderCheck,
+} from "@/utils/importFolders";
 
 import "./index.css";
 
@@ -24,7 +34,8 @@ function errorMessage(error: unknown): string {
 }
 
 const ImportFoldersModal: React.FC<ImportFoldersModalProps> = ({ onClose }) => {
-  const { addToast } = useToastActions();
+  const { addToast, removeToast, updateToastMessage, updateToastProgress } =
+    useToastActions();
   const [data, setData] = useState<ImportFoldersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -91,30 +102,117 @@ const ImportFoldersModal: React.FC<ImportFoldersModalProps> = ({ onClose }) => {
       name === undefined ? { kind: "all" } : { kind: "folder", name },
     );
     setActionError(null);
+
+    let progressToastId: string | null = null;
     try {
-      const response =
+      // Refresh the baseline right before checking so count deltas are accurate
+      // even if this modal has been open for a while.
+      const baseline = await client.getImportFolders();
+      if (!mountedRef.current) {
+        return;
+      }
+      setData(baseline);
+
+      const checkResponse =
         name === undefined
           ? await client.checkImportFolder()
           : await client.checkImportFolder(name);
 
-      let message: string;
-      if (name !== undefined) {
-        message = `Checked "${name}".`;
-      } else if (response.checked.length === 1) {
-        message = `Checked "${response.checked[0]}".`;
-      } else if (response.checked.length > 1) {
-        message = `Checked ${response.checked.length} import folders.`;
-      } else {
-        message = "Import folder check requested.";
+      let checkedNames = checkResponse.checked;
+      if (checkedNames.length === 0) {
+        checkedNames =
+          name === undefined
+            ? baseline.import_folders.map((folder) => folder.name)
+            : [name];
       }
-      addToast(message, "success");
+      if (checkedNames.length === 0) {
+        addToast("No import folders were checked.", "info");
+        return;
+      }
+
+      progressToastId = addToast(
+        formatImportFolderCheckingMessage(checkedNames),
+        "info",
+        {
+          duration: false,
+          progress: "indeterminate",
+        },
+      );
+
+      const outcome = await pollImportFolderCheck({
+        checkedNames,
+        requestedAt: checkResponse.requested_at,
+        fetchFolders: () => client.getImportFolders(),
+        onSnapshot: (snapshot) => {
+          if (mountedRef.current) {
+            setData(snapshot);
+          }
+          if (progressToastId !== null) {
+            updateToastMessage(
+              progressToastId,
+              formatImportFolderProgressMessage(checkedNames, snapshot),
+            );
+            const percent = getImportFolderProgressPercent(
+              checkedNames,
+              snapshot,
+            );
+            if (percent !== null) {
+              updateToastProgress(progressToastId, percent);
+            }
+          }
+        },
+      });
+
+      if (progressToastId !== null) {
+        removeToast(progressToastId);
+        progressToastId = null;
+      }
+
+      if (mountedRef.current && outcome.response) {
+        setData(outcome.response);
+      }
+
+      if (outcome.status === "timeout") {
+        addToast(formatImportFolderTimeoutMessage(checkedNames), "warning");
+        return;
+      }
+
+      const globallyPaused = outcome.response?.import_folders_paused ?? false;
+      const entries = checkedNames.map((checkedName) => {
+        const beforeFolder = baseline.import_folders.find(
+          (folder) => folder.name === checkedName,
+        );
+        const afterFolder = outcome.response?.import_folders.find(
+          (folder) => folder.name === checkedName,
+        );
+        const after =
+          afterFolder?.counts ??
+          beforeFolder?.counts ??
+          EMPTY_IMPORT_FOLDER_COUNTS;
+        const before = beforeFolder?.counts ?? after;
+        return {
+          name: checkedName,
+          before,
+          after,
+          paused: globallyPaused || Boolean(afterFolder?.paused),
+        };
+      });
+      const summary = summarizeImportFolderCheck(entries);
+      addToast(summary.message, summary.warning ? "warning" : "success");
     } catch (error: unknown) {
+      if (progressToastId !== null) {
+        removeToast(progressToastId);
+        progressToastId = null;
+      }
       const message = errorMessage(error);
       if (mountedRef.current) {
         setActionError(message);
       }
       addToast(message, "error");
     } finally {
+      if (progressToastId !== null) {
+        removeToast(progressToastId);
+      }
       if (mountedRef.current) {
         setPendingCheck(null);
       }
@@ -218,6 +316,9 @@ const ImportFoldersModal: React.FC<ImportFoldersModalProps> = ({ onClose }) => {
                             </div>
                             <span className="import-folders-path">
                               {folder.path}
+                            </span>
+                            <span className="import-folders-counts">
+                              {formatImportFolderCounts(folder.counts)}
                             </span>
                             <span className="import-folders-schedule">
                               {formatImportFolderSchedule(folder)}

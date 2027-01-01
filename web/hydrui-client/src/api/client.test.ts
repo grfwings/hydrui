@@ -90,6 +90,18 @@ describe("HydrusClient import folders", () => {
         paused: false,
         check_regularly: true,
         check_period: 3600,
+        last_checked: 1700000000,
+        check_now: false,
+        counts: {
+          total: 216,
+          pending: 0,
+          new: 20,
+          already_in_db: 2,
+          ignored: 0,
+          failed: 0,
+          deleted: 0,
+          skipped: 0,
+        },
         extra_field: "ignored",
       },
     ],
@@ -118,6 +130,18 @@ describe("HydrusClient import folders", () => {
           paused: false,
           check_regularly: true,
           check_period: 3600,
+          last_checked: 1700000000,
+          check_now: false,
+          counts: {
+            total: 216,
+            pending: 0,
+            new: 20,
+            already_in_db: 2,
+            ignored: 0,
+            failed: 0,
+            deleted: 0,
+            skipped: 0,
+          },
           extra_field: "ignored",
         },
       ],
@@ -126,7 +150,7 @@ describe("HydrusClient import folders", () => {
 
   it("checks one import folder by name", async () => {
     const http = new StubHttpClient(() =>
-      jsonHttpResponse({ checked: ["incoming"] }),
+      jsonHttpResponse({ checked: ["incoming"], requested_at: 1700000100 }),
     );
     const client = new HydrusClient("http://hydrus.test", "key", http);
 
@@ -141,12 +165,18 @@ describe("HydrusClient import folders", () => {
     expect(http.requests[0]?.options.body).toBe(
       JSON.stringify({ name: "incoming" }),
     );
-    expect(response).toEqual({ checked: ["incoming"] });
+    expect(response).toEqual({
+      checked: ["incoming"],
+      requested_at: 1700000100,
+    });
   });
 
   it("checks all import folders with an empty body", async () => {
     const http = new StubHttpClient(() =>
-      jsonHttpResponse({ checked: ["incoming", "archive"] }),
+      jsonHttpResponse({
+        checked: ["incoming", "archive"],
+        requested_at: 1700000100,
+      }),
     );
     const client = new HydrusClient("http://hydrus.test", "key", http);
 
@@ -154,6 +184,7 @@ describe("HydrusClient import folders", () => {
 
     expect(http.requests[0]?.options.body).toBe("{}");
     expect(response.checked).toEqual(["incoming", "archive"]);
+    expect(response.requested_at).toBe(1700000100);
   });
 
   it("surfaces Hydrus JSON errors such as paused or missing folders", async () => {
