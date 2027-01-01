@@ -23,7 +23,7 @@ func serverModeValues() *Values {
 func TestServerConfigIncludesLanguageModelProvider(t *testing.T) {
 	t.Parallel()
 	values := serverModeValues()
-	values.LLMURL = "https://models.example/"
+	values.LLMURL = "https://models.test/"
 	values.LLMAPIKey = " model-key "
 	values.LLMModel = " vision-model "
 
@@ -32,7 +32,7 @@ func TestServerConfigIncludesLanguageModelProvider(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 	require.NoError(t, err)
-	assert.Equal(t, "https://models.example", config.LLMURL)
+	assert.Equal(t, "https://models.test", config.LLMURL)
 	assert.Equal(t, "model-key", config.LLMAPIKey)
 	assert.Equal(t, "vision-model", config.LLMModel)
 	assert.Equal(t, "Server Language Model", config.LLMName)
@@ -41,7 +41,7 @@ func TestServerConfigIncludesLanguageModelProvider(t *testing.T) {
 func TestServerConfigRequiresModelForLanguageModelProvider(t *testing.T) {
 	t.Parallel()
 	values := serverModeValues()
-	values.LLMURL = "https://models.example"
+	values.LLMURL = "https://models.test"
 
 	_, err := values.ServerConfig(
 		context.Background(),
@@ -53,7 +53,7 @@ func TestServerConfigRequiresModelForLanguageModelProvider(t *testing.T) {
 func TestServerConfigIncludesRoostProvider(t *testing.T) {
 	t.Parallel()
 	values := serverModeValues()
-	values.RoostURL = "https://roost.example/"
+	values.RoostURL = "https://roost.test/"
 	values.RoostAPIKey = " roost-key "
 
 	config, err := values.ServerConfig(
@@ -61,7 +61,7 @@ func TestServerConfigIncludesRoostProvider(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 	require.NoError(t, err)
-	assert.Equal(t, "https://roost.example", config.RoostURL)
+	assert.Equal(t, "https://roost.test", config.RoostURL)
 	assert.Equal(t, "roost-key", config.RoostAPIKey)
 	assert.Equal(t, "Roost (Server)", config.RoostName)
 	assert.True(t, config.RoostSecure)

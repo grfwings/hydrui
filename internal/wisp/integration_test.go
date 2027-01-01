@@ -153,7 +153,7 @@ func TestIntegration(t *testing.T) {
 
 	t.Run("Blocked Host", func(t *testing.T) {
 		// Create a new server/client pair for this test with filtering
-		filterDialer := NewBuiltinDialer(Whitelist([]string{"*.example.com"}))
+		filterDialer := NewBuiltinDialer(Whitelist([]string{"*.example.test"}))
 		fServer := NewServer(filterDialer)
 		fWsServer := httptest.NewServer(fServer)
 		defer fWsServer.Close()

@@ -60,7 +60,7 @@ describe("externalActions utilities", () => {
             id: "album-download",
             name: "Download album",
             description: "Download an album.",
-            url_hint: "https://example.com/a/<id>",
+            url_hint: "https://example.test/a/<id>",
           },
         ],
       }),
@@ -79,7 +79,7 @@ describe("externalActions utilities", () => {
         id: "album-download",
         name: "Download album",
         description: "Download an album.",
-        url_hint: "https://example.com/a/<id>",
+        url_hint: "https://example.test/a/<id>",
       },
     ]);
   });
@@ -162,7 +162,7 @@ describe("externalActions utilities", () => {
 
     await runExternalAction(
       "album-download",
-      "https://example.com/a/id",
+      "https://example.test/a/id",
       fetchMock as unknown as typeof fetch,
     );
 
@@ -176,7 +176,7 @@ describe("externalActions utilities", () => {
         },
         body: JSON.stringify({
           action_id: "album-download",
-          url: "https://example.com/a/id",
+          url: "https://example.test/a/id",
         }),
       }),
     );
@@ -194,7 +194,7 @@ describe("externalActions utilities", () => {
     await expect(
       runExternalAction(
         "album-download",
-        "https://example.com/a/id",
+        "https://example.test/a/id",
         errorFetch as unknown as typeof fetch,
       ),
     ).rejects.toThrow("external action concurrency limit reached");

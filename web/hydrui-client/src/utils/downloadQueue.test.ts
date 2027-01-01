@@ -57,12 +57,12 @@ function makeMockApi(overrides: Partial<QueueApiClient> = {}): QueueApiClient {
       version: 96,
       hydrus_version: 692,
       human_result_text: "added",
-      normalised_url: "https://example.com/1.png",
+      normalised_url: "https://example.test/1.png",
     }),
     getUrlFiles: vi.fn().mockResolvedValue({
       version: 96,
       hydrus_version: 692,
-      normalised_url: "https://example.com/1.png",
+      normalised_url: "https://example.test/1.png",
       url_file_statuses: [],
     }),
     getFileMetadataByHashes: vi.fn().mockResolvedValue({
@@ -193,7 +193,7 @@ describe("summarizePageQueue & extractQueueData", () => {
         multiple_watcher_import: {
           watcher_imports: [
             {
-              url: "https://boards.example/a/1",
+              url: "https://boards.test/a/1",
               watcher_key: "w1",
               subject: "Thread A",
               files_paused: false,
@@ -203,22 +203,22 @@ describe("summarizePageQueue & extractQueueData", () => {
                 total_to_process: 4,
                 import_items: [
                   {
-                    import_data: "https://cdn.example/queued.jpg",
+                    import_data: "https://cdn.test/queued.jpg",
                     status: ImportSeedStatus.UNKNOWN,
                     note: "",
                   },
                   {
-                    import_data: "https://cdn.example/err.jpg",
+                    import_data: "https://cdn.test/err.jpg",
                     status: ImportSeedStatus.ERROR,
                     note: "Connection reset",
                   },
                   {
-                    import_data: "https://cdn.example/forbidden.jpg",
+                    import_data: "https://cdn.test/forbidden.jpg",
                     status: ImportSeedStatus.VETOED,
                     note: "403",
                   },
                   {
-                    import_data: "https://cdn.example/del.jpg",
+                    import_data: "https://cdn.test/del.jpg",
                     status: ImportSeedStatus.DELETED,
                     note: "previously deleted",
                     hash: "deadbeef",
@@ -230,7 +230,7 @@ describe("summarizePageQueue & extractQueueData", () => {
                 total_to_process: 1,
                 log_items: [
                   {
-                    url: "https://boards.example/a/1",
+                    url: "https://boards.test/a/1",
                     status: ImportSeedStatus.SUCCESSFUL_AND_NEW,
                     note: "ok",
                   },
@@ -271,7 +271,7 @@ describe("retryQueueItems", () => {
             total_to_process: 1,
             import_items: [
               {
-                import_data: "https://example.com/fail.png",
+                import_data: "https://example.test/fail.png",
                 status: ImportSeedStatus.ERROR,
                 note: "502 Bad Gateway",
               },
@@ -292,7 +292,7 @@ describe("retryQueueItems", () => {
     expect(result.queuedInPlaceCount).toBe(1);
     expect(result.queuedOnRetryPageCount).toBe(0);
     expect(api.addUrl).toHaveBeenCalledWith({
-      url: "https://example.com/fail.png",
+      url: "https://example.test/fail.png",
       destination_page_key: "url-page",
       show_destination_page: false,
     });
@@ -329,7 +329,7 @@ describe("retryQueueItems", () => {
             total_to_process: 1,
             import_items: [
               {
-                import_data: "https://example.com/trashed.png",
+                import_data: "https://example.test/trashed.png",
                 status: ImportSeedStatus.DELETED,
                 hash: "hash-trashed",
                 note: "previously deleted",
@@ -394,7 +394,7 @@ describe("retryQueueItems", () => {
                 total_to_process: 1,
                 import_items: [
                   {
-                    import_data: "https://example.com/purged.png",
+                    import_data: "https://example.test/purged.png",
                     status: ImportSeedStatus.SUCCESSFUL_AND_NEW,
                     hash: "hash-purged",
                   },
@@ -419,7 +419,7 @@ describe("retryQueueItems", () => {
             total_to_process: 1,
             import_items: [
               {
-                import_data: "https://example.com/purged.png",
+                import_data: "https://example.test/purged.png",
                 status: ImportSeedStatus.DELETED,
                 hash: "hash-purged",
               },
@@ -455,7 +455,7 @@ describe("retryQueueItems", () => {
       focus_page: false,
     });
     expect(api.addUrl).toHaveBeenCalledWith({
-      url: "https://example.com/purged.png",
+      url: "https://example.test/purged.png",
       destination_page_key: "new-retry-page",
       show_destination_page: false,
     });
@@ -510,12 +510,12 @@ describe("filterDismissedQueueData", () => {
             total_to_process: 2,
             import_items: [
               {
-                import_data: "https://example.com/a.jpg",
+                import_data: "https://example.test/a.jpg",
                 status: ImportSeedStatus.ERROR,
                 modified: 100,
               },
               {
-                import_data: "https://example.com/b.jpg",
+                import_data: "https://example.test/b.jpg",
                 status: ImportSeedStatus.VETOED,
                 note: "403",
                 modified: 200,
@@ -527,13 +527,13 @@ describe("filterDismissedQueueData", () => {
     });
 
     const filtered = filterDismissedQueueData(extracted, {
-      [`urls_import\0https://example.com/a.jpg`]: `${ImportSeedStatus.ERROR}:100`,
-      [`urls_import\0https://example.com/b.jpg`]: `${ImportSeedStatus.VETOED}:199`, // stale timestamp -> should remain visible!
+      [`urls_import\0https://example.test/a.jpg`]: `${ImportSeedStatus.ERROR}:100`,
+      [`urls_import\0https://example.test/b.jpg`]: `${ImportSeedStatus.VETOED}:199`, // stale timestamp -> should remain visible!
     });
 
     expect(filtered.hiddenCount).toBe(1);
     expect(filtered.data.items.map((i) => i.importData)).toEqual([
-      "https://example.com/b.jpg",
+      "https://example.test/b.jpg",
     ]);
     expect(filtered.data.summary?.failedCount).toBe(0);
     expect(filtered.data.summary?.ignoredCount).toBe(1);

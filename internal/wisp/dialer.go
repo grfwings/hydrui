@@ -57,7 +57,7 @@ func AllowAll(host string) bool {
 
 // Whitelist creates an AllowFunc from a list of patterns.
 // The pattern can be an exact match or a suffix match.
-// A suffix match, like "*.example.com", does not match "example.com".
+// A suffix match, like "*.example.test", does not match "example.test".
 // A suffix match matches any number of subdomains.
 // A pattern of just "*" matches all hosts.
 func Whitelist(patterns []string) func(host string) bool {
@@ -82,9 +82,9 @@ func match(pattern, host string) bool {
 		return true
 	}
 
-	// Wildcard prefix: *.example.com
+	// Wildcard prefix: *.example.test
 	if strings.HasPrefix(pattern, "*.") {
-		suffix := pattern[1:] // .example.com
+		suffix := pattern[1:] // .example.test
 		if strings.HasSuffix(host, suffix) {
 			return true
 		}

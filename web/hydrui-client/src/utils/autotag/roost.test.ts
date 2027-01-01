@@ -23,15 +23,15 @@ describe("roost autotag integration", () => {
     expect(normalizeRoostBaseUrl("http://127.0.0.1:21911/")).toBe(
       "http://127.0.0.1:21911",
     );
-    expect(normalizeRoostBaseUrl("https://roost.example.com/sub/v1/tag/")).toBe(
-      "https://roost.example.com/sub",
-    );
+    expect(
+      normalizeRoostBaseUrl("https://roost.example.test/sub/v1/tag/"),
+    ).toBe("https://roost.example.test/sub");
     expect(normalizeRoostBaseUrl("http://localhost:21911/v1/model")).toBe(
       "http://localhost:21911",
     );
     expect(normalizeRoostBaseUrl("/roost/v1/tag")).toBe("/roost");
     expect(normalizeRoostBaseUrl("/roost/")).toBe("/roost");
-    expect(() => normalizeRoostBaseUrl("//evil.example")).toThrow();
+    expect(() => normalizeRoostBaseUrl("//evil.test")).toThrow();
     expect(() => normalizeRoostBaseUrl("ftp://localhost:21911")).toThrow();
     expect(() =>
       normalizeRoostBaseUrl("http://user:pass@localhost:21911"),

@@ -15,7 +15,7 @@ func TestPacketSerialization(t *testing.T) {
 		payload := ConnectPayload{
 			StreamType: StreamTypeTCP,
 			Port:       8080,
-			Hostname:   "example.com",
+			Hostname:   "example.test",
 		}
 		data := SerializeConnectPayload(payload)
 		decoded, err := ParseConnectPayload(data)

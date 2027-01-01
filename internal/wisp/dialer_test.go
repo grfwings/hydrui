@@ -22,25 +22,25 @@ func TestDialer(t *testing.T) {
 		t.Parallel()
 
 		allow := Whitelist([]string{"*"})
-		assert.True(t, allow("example.com"))
+		assert.True(t, allow("example.test"))
 		assert.True(t, allow("google.com"))
 	})
 
 	t.Run("Whitelist Exact", func(t *testing.T) {
 		t.Parallel()
 
-		allow := Whitelist([]string{"example.com"})
-		assert.True(t, allow("example.com"))
-		assert.False(t, allow("a.example.com"))
+		allow := Whitelist([]string{"example.test"})
+		assert.True(t, allow("example.test"))
+		assert.False(t, allow("a.example.test"))
 	})
 
 	t.Run("Whitelist Suffix", func(t *testing.T) {
 		t.Parallel()
 
-		allow := Whitelist([]string{"*.example.com"})
-		assert.True(t, allow("a.example.com"))
-		assert.True(t, allow("b.a.example.com"))
-		assert.False(t, allow("example.com"))
+		allow := Whitelist([]string{"*.example.test"})
+		assert.True(t, allow("a.example.test"))
+		assert.True(t, allow("b.a.example.test"))
+		assert.False(t, allow("example.test"))
 	})
 
 	t.Run("Dialer Split Error", func(t *testing.T) {

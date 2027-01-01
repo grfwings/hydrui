@@ -36,8 +36,8 @@ func externalActionMap(id, exe, outDir string) map[string]any {
 		"id":           id,
 		"name":         "Download album",
 		"description":  "Download an album into Hydrus.",
-		"url_hint":     "https://example.com/a/<id>",
-		"url_patterns": []string{`^https://example\.com/a/[A-Za-z0-9_-]+$`},
+		"url_hint":     "https://example.test/a/<id>",
+		"url_patterns": []string{`^https://example\.test/a/[A-Za-z0-9_-]+$`},
 		"executable":   exe,
 		"args":         args,
 	}
@@ -150,7 +150,7 @@ func TestExternalActionsConfigValidAndDefaults(t *testing.T) {
 	assert.Equal(t, 3600, loaded.TimeoutSeconds)
 	assert.Equal(t, time.Hour, loaded.timeout)
 	require.Len(t, loaded.patterns, 1)
-	assert.True(t, loaded.patterns[0].MatchString("https://example.com/a/id_1"))
+	assert.True(t, loaded.patterns[0].MatchString("https://example.test/a/id_1"))
 	info, err := os.Stat(outDir)
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
@@ -297,7 +297,7 @@ func TestExternalActionsListMetadataAndAuth(t *testing.T) {
 	assert.Equal(t, "album-download", payload[0]["id"])
 	assert.Equal(t, "Download album", payload[0]["name"])
 	assert.Equal(t, "Download an album into Hydrus.", payload[0]["description"])
-	assert.Equal(t, "https://example.com/a/<id>", payload[0]["url_hint"])
+	assert.Equal(t, "https://example.test/a/<id>", payload[0]["url_hint"])
 	assert.Len(t, payload[0], 4)
 	assert.NotContains(t, rec.Body.String(), exe)
 	assert.NotContains(t, rec.Body.String(), "url_patterns")
@@ -328,39 +328,39 @@ marker="$1"
 
 	deniedURLs := []string{
 		"",
-		"https://other.example/a/id",
-		"https://example.com/b/id",
-		"https://example.com/a/id with space",
-		"https://example.com/a/id\nnext",
-		"https://example.com/a/id\x01next",
-		"http://example.com/a/id",
+		"https://other.test/a/id",
+		"https://example.test/b/id",
+		"https://example.test/a/id with space",
+		"https://example.test/a/id\nnext",
+		"https://example.test/a/id\x01next",
+		"http://example.test/a/id",
 		"https:///a/id",
-		"https://example.com/a/" + strings.Repeat("a", maxExternalActionURLBytes),
+		"https://example.test/a/" + strings.Repeat("a", maxExternalActionURLBytes),
 	}
 	for _, rawURL := range deniedURLs {
 		rec := runActionRequest(t, handler, secret, "album-download", rawURL)
 		assert.Equal(t, http.StatusBadRequest, rec.Code, "url %q", rawURL)
 	}
 
-	rec := runActionRequest(t, handler, secret, "missing-action", "https://example.com/a/id")
+	rec := runActionRequest(t, handler, secret, "missing-action", "https://example.test/a/id")
 	assert.Equal(t, http.StatusNotFound, rec.Code)
-	rec = runActionRequest(t, handler, secret, "", "https://example.com/a/id")
+	rec = runActionRequest(t, handler, secret, "", "https://example.test/a/id")
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
-	body := bytes.NewReader([]byte(`{"action_id":"album-download","url":"https://example.com/a/id","extra":true}`))
+	body := bytes.NewReader([]byte(`{"action_id":"album-download","url":"https://example.test/a/id","extra":true}`))
 	badFieldReq := authenticatedRequest(t, http.MethodPost, "/external-actions/run", body, secret)
 	badFieldReq.Header.Set("Content-Type", "application/json")
 	badFieldRec := httptest.NewRecorder()
 	handler.ServeHTTP(badFieldRec, badFieldReq)
 	assert.Equal(t, http.StatusBadRequest, badFieldRec.Code)
 
-	wrongTypeReq := authenticatedRequest(t, http.MethodPost, "/external-actions/run", strings.NewReader(`{"action_id":"album-download","url":"https://example.com/a/id"}`), secret)
+	wrongTypeReq := authenticatedRequest(t, http.MethodPost, "/external-actions/run", strings.NewReader(`{"action_id":"album-download","url":"https://example.test/a/id"}`), secret)
 	wrongTypeReq.Header.Set("Content-Type", "text/plain")
 	wrongTypeRec := httptest.NewRecorder()
 	handler.ServeHTTP(wrongTypeRec, wrongTypeReq)
 	assert.Equal(t, http.StatusUnsupportedMediaType, wrongTypeRec.Code)
 
-	oversizedBody := fmt.Sprintf(`{"action_id":"album-download","url":"https://example.com/a/%s"}`, strings.Repeat("a", maxExternalActionBodyBytes))
+	oversizedBody := fmt.Sprintf(`{"action_id":"album-download","url":"https://example.test/a/%s"}`, strings.Repeat("a", maxExternalActionBodyBytes))
 	oversizedReq := authenticatedRequest(t, http.MethodPost, "/external-actions/run", strings.NewReader(oversizedBody), secret)
 	oversizedReq.Header.Set("Content-Type", "application/json")
 	oversizedRec := httptest.NewRecorder()
@@ -376,7 +376,7 @@ marker="$1"
 	_, err := os.Stat(marker)
 	assert.True(t, os.IsNotExist(err), "denied requests must not start the executable")
 
-	validRec := runActionRequest(t, handler, secret, "album-download", "https://example.com/a/abc_123-X")
+	validRec := runActionRequest(t, handler, secret, "album-download", "https://example.test/a/abc_123-X")
 	require.Equal(t, http.StatusAccepted, validRec.Code)
 	assert.JSONEq(t, `{"status":"started"}`, validRec.Body.String())
 	waitForCondition(t, 2*time.Second, func() bool {
@@ -402,8 +402,8 @@ env > "$dir/env.txt"
 		"id":           "album-download",
 		"name":         "Download album",
 		"description":  "Download an album.",
-		"url_hint":     "https://example.com/a/<id>",
-		"url_patterns": []string{`^https://example\.com/a/[A-Za-z0-9_;$-]+$`},
+		"url_hint":     "https://example.test/a/<id>",
+		"url_patterns": []string{`^https://example\.test/a/[A-Za-z0-9_;$-]+$`},
 		"executable":   exe,
 		"args":         []string{outDir, "{url}", "--pair", "{url}:tail"},
 	}
@@ -411,7 +411,7 @@ env > "$dir/env.txt"
 	secret := "test-secret"
 	handler := newExternalActionsTestHandler(t, config, secret)
 
-	rawURL := "https://example.com/a/x;y$z"
+	rawURL := "https://example.test/a/x;y$z"
 	rec := runActionRequest(t, handler, secret, "album-download", rawURL)
 	require.Equal(t, http.StatusAccepted, rec.Code)
 
@@ -460,8 +460,8 @@ rm -f "$marker"
 	})
 	secret := "test-secret"
 	handler := newExternalActionsTestHandler(t, config, secret)
-	urlA := "https://example.com/a/one"
-	urlB := "https://example.com/a/two"
+	urlA := "https://example.test/a/one"
+	urlB := "https://example.test/a/two"
 
 	rec := runActionRequest(t, handler, secret, "album-download", urlA)
 	require.Equal(t, http.StatusAccepted, rec.Code)
@@ -516,9 +516,9 @@ rm -f "$dir/$name"
 	secret := "test-secret"
 	handler := newExternalActionsTestHandler(t, config, secret)
 
-	require.Equal(t, http.StatusAccepted, runActionRequest(t, handler, secret, "album-download", "https://example.com/a/one").Code)
-	require.Equal(t, http.StatusAccepted, runActionRequest(t, handler, secret, "album-download", "https://example.com/a/two").Code)
-	require.Equal(t, http.StatusTooManyRequests, runActionRequest(t, handler, secret, "album-download", "https://example.com/a/three").Code)
+	require.Equal(t, http.StatusAccepted, runActionRequest(t, handler, secret, "album-download", "https://example.test/a/one").Code)
+	require.Equal(t, http.StatusAccepted, runActionRequest(t, handler, secret, "album-download", "https://example.test/a/two").Code)
+	require.Equal(t, http.StatusTooManyRequests, runActionRequest(t, handler, secret, "album-download", "https://example.test/a/three").Code)
 	waitForCondition(t, 3*time.Second, func() bool {
 		return directoryEntryCount(markers) == 0
 	})
@@ -545,8 +545,8 @@ sleep 30
 		"id":           "fast-action",
 		"name":         "Fast action",
 		"description":  "Fast.",
-		"url_hint":     "https://example.com/a/<id>",
-		"url_patterns": []string{`^https://example\.com/a/[A-Za-z0-9_-]+$`},
+		"url_hint":     "https://example.test/a/<id>",
+		"url_patterns": []string{`^https://example\.test/a/[A-Za-z0-9_-]+$`},
 		"executable":   fastExe,
 		"args":         []string{fastMarker, "{url}"},
 	}
@@ -557,7 +557,7 @@ sleep 30
 	secret := "test-secret"
 	handler := newExternalActionsTestHandler(t, config, secret)
 
-	rec := runActionRequest(t, handler, secret, "slow-action", "https://example.com/a/one")
+	rec := runActionRequest(t, handler, secret, "slow-action", "https://example.test/a/one")
 	require.Equal(t, http.StatusAccepted, rec.Code)
 	pidFile := filepath.Join(pidDir, "pid")
 	var pid int
@@ -580,7 +580,7 @@ sleep 30
 
 	var fastRec *httptest.ResponseRecorder
 	waitForCondition(t, 2*time.Second, func() bool {
-		fastRec = runActionRequest(t, handler, secret, "fast-action", "https://example.com/a/two")
+		fastRec = runActionRequest(t, handler, secret, "fast-action", "https://example.test/a/two")
 		return fastRec.Code == http.StatusAccepted
 	})
 	assert.Equal(t, http.StatusAccepted, fastRec.Code)
@@ -607,11 +607,11 @@ func TestExternalActionsStartFailureReleasesLocks(t *testing.T) {
 	secret := "test-secret"
 	handler := newExternalActionsTestHandler(t, config, secret)
 
-	failRec := runActionRequest(t, handler, secret, "fail-action", "https://example.com/a/one")
+	failRec := runActionRequest(t, handler, secret, "fail-action", "https://example.test/a/one")
 	assert.Equal(t, http.StatusInternalServerError, failRec.Code)
-	failAgainRec := runActionRequest(t, handler, secret, "fail-action", "https://example.com/a/one")
+	failAgainRec := runActionRequest(t, handler, secret, "fail-action", "https://example.test/a/one")
 	assert.Equal(t, http.StatusInternalServerError, failAgainRec.Code)
-	okRec := runActionRequest(t, handler, secret, "ok-action", "https://example.com/a/two")
+	okRec := runActionRequest(t, handler, secret, "ok-action", "https://example.test/a/two")
 	assert.Equal(t, http.StatusAccepted, okRec.Code)
 }
 
@@ -627,11 +627,11 @@ func TestExternalActionsOutputDirUnavailableAtRuntime(t *testing.T) {
 	secret := "test-secret"
 	handler := newExternalActionsTestHandler(t, config, secret)
 
-	rec := runActionRequest(t, handler, secret, "album-download", "https://example.com/a/id")
+	rec := runActionRequest(t, handler, secret, "album-download", "https://example.test/a/id")
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	// The slot must be released even when output directory validation fails.
 	require.NoError(t, os.Remove(outDir))
-	rec = runActionRequest(t, handler, secret, "album-download", "https://example.com/a/id")
+	rec = runActionRequest(t, handler, secret, "album-download", "https://example.test/a/id")
 	assert.Equal(t, http.StatusAccepted, rec.Code)
 }
 

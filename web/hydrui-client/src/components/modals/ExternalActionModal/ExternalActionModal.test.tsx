@@ -29,13 +29,13 @@ const actions: ExternalAction[] = [
     id: "album-download",
     name: "Download album",
     description: "Download an album into Hydrus.",
-    url_hint: "https://example.com/a/<id>",
+    url_hint: "https://example.test/a/<id>",
   },
   {
     id: "mirror-download",
     name: "Download mirror",
     description: "Download a mirror into Hydrus.",
-    url_hint: "https://mirror.example.com/m/<id>",
+    url_hint: "https://mirror.example.test/m/<id>",
   },
 ];
 
@@ -56,7 +56,7 @@ describe("ExternalActionModal", () => {
     render(<ExternalActionModal actions={actions} onClose={onClose} />);
 
     expect(screen.getByText("Download an album into Hydrus.")).toBeVisible();
-    expect(screen.getByText("https://example.com/a/<id>")).toBeVisible();
+    expect(screen.getByText("https://example.test/a/<id>")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Run Action" }));
     expect(await screen.findByText("Enter a URL.")).toBeVisible();
@@ -66,17 +66,19 @@ describe("ExternalActionModal", () => {
       target: { value: "mirror-download" },
     });
     expect(screen.getByText("Download a mirror into Hydrus.")).toBeVisible();
-    expect(screen.getByText("https://mirror.example.com/m/<id>")).toBeVisible();
+    expect(
+      screen.getByText("https://mirror.example.test/m/<id>"),
+    ).toBeVisible();
 
     fireEvent.change(screen.getByLabelText("URL"), {
-      target: { value: "  https://mirror.example.com/m/abc  " },
+      target: { value: "  https://mirror.example.test/m/abc  " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Run Action" }));
 
     await waitFor(() => {
       expect(runExternalAction).toHaveBeenCalledWith(
         "mirror-download",
-        "https://mirror.example.com/m/abc",
+        "https://mirror.example.test/m/abc",
       );
     });
     await waitFor(() => {
@@ -101,7 +103,7 @@ describe("ExternalActionModal", () => {
     render(<ExternalActionModal actions={actions} onClose={onClose} />);
 
     fireEvent.change(screen.getByLabelText("URL"), {
-      target: { value: "https://example.com/a/id" },
+      target: { value: "https://example.test/a/id" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Run Action" }));
 
@@ -125,7 +127,7 @@ describe("ExternalActionModal", () => {
     render(<ExternalActionModal actions={actions} onClose={onClose} />);
 
     fireEvent.change(screen.getByLabelText("URL"), {
-      target: { value: "https://example.com/b/id" },
+      target: { value: "https://example.test/b/id" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Run Action" }));
 

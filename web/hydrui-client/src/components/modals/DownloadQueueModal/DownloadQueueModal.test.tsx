@@ -39,28 +39,28 @@ describe("DownloadQueueModal", () => {
               total_to_process: 5,
               import_items: [
                 {
-                  import_data: "https://example.com/queued.jpg",
+                  import_data: "https://example.test/queued.jpg",
                   status: ImportSeedStatus.UNKNOWN,
                   note: "",
                 },
                 {
-                  import_data: "https://example.com/failed.jpg",
+                  import_data: "https://example.test/failed.jpg",
                   status: ImportSeedStatus.ERROR,
                   note: "Read timed out",
                 },
                 {
-                  import_data: "https://example.com/forbidden.jpg",
+                  import_data: "https://example.test/forbidden.jpg",
                   status: ImportSeedStatus.VETOED,
                   note: "403",
                 },
                 {
-                  import_data: "https://example.com/deleted.jpg",
+                  import_data: "https://example.test/deleted.jpg",
                   status: ImportSeedStatus.DELETED,
                   hash: "del-hash-1",
                   note: "previously deleted",
                 },
                 {
-                  import_data: "https://example.com/ok.jpg",
+                  import_data: "https://example.test/ok.jpg",
                   status: ImportSeedStatus.SUCCESSFUL_AND_NEW,
                   hash: "ok-hash-1",
                   note: "",
@@ -90,7 +90,7 @@ describe("DownloadQueueModal", () => {
       version: 96,
       hydrus_version: 692,
       human_result_text: "added",
-      normalised_url: "https://example.com/failed.jpg",
+      normalised_url: "https://example.test/failed.jpg",
     });
 
     render(<DownloadQueueModal pageKey="page-dl" onClose={() => {}} />);
@@ -98,11 +98,11 @@ describe("DownloadQueueModal", () => {
     // Auto-selects Failed (1) tab, NOT showing the 403 Ignored item under Failed!
     await waitFor(() => {
       expect(
-        screen.getByText("https://example.com/failed.jpg"),
+        screen.getByText("https://example.test/failed.jpg"),
       ).toBeInTheDocument();
     });
     expect(
-      screen.queryByText("https://example.com/forbidden.jpg"),
+      screen.queryByText("https://example.test/forbidden.jpg"),
     ).not.toBeInTheDocument();
 
     expect(screen.getByRole("tab", { name: "Failed (1)" })).toHaveAttribute(
@@ -117,7 +117,7 @@ describe("DownloadQueueModal", () => {
 
     await waitFor(() => {
       expect(addUrl).toHaveBeenCalledWith({
-        url: "https://example.com/failed.jpg",
+        url: "https://example.test/failed.jpg",
         destination_page_key: "page-dl",
         show_destination_page: false,
       });
@@ -126,7 +126,7 @@ describe("DownloadQueueModal", () => {
     // Switch to Ignored tab and verify the 403 item appears there
     fireEvent.click(screen.getByRole("tab", { name: "Ignored (1)" }));
     expect(
-      screen.getByText("https://example.com/forbidden.jpg"),
+      screen.getByText("https://example.test/forbidden.jpg"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Retry 403/404s (1)" }),
@@ -151,19 +151,19 @@ describe("DownloadQueueModal", () => {
               total_to_process: 3,
               import_items: [
                 {
-                  import_data: "https://example.com/err-1.jpg",
+                  import_data: "https://example.test/err-1.jpg",
                   status: ImportSeedStatus.ERROR,
                   note: "Timeout",
                   modified: 10,
                 },
                 {
-                  import_data: "https://example.com/err-2.jpg",
+                  import_data: "https://example.test/err-2.jpg",
                   status: ImportSeedStatus.ERROR,
                   note: "Timeout",
                   modified: 20,
                 },
                 {
-                  import_data: "https://example.com/imported.jpg",
+                  import_data: "https://example.test/imported.jpg",
                   status: ImportSeedStatus.SUCCESSFUL_BUT_REDUNDANT,
                   note: "already in db",
                   modified: 30,
@@ -179,21 +179,21 @@ describe("DownloadQueueModal", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText("https://example.com/err-1.jpg"),
+        screen.getByText("https://example.test/err-1.jpg"),
       ).toBeInTheDocument();
     });
 
     // Select first failed URL and click Remove (1)
     fireEvent.click(
-      screen.getByLabelText("Select https://example.com/err-1.jpg"),
+      screen.getByLabelText("Select https://example.test/err-1.jpg"),
     );
     fireEvent.click(screen.getByRole("button", { name: /Remove \(1\)/i }));
 
     expect(
-      screen.queryByText("https://example.com/err-1.jpg"),
+      screen.queryByText("https://example.test/err-1.jpg"),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText("https://example.com/err-2.jpg"),
+      screen.getByText("https://example.test/err-2.jpg"),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Failed (1)" })).toBeInTheDocument();
 
