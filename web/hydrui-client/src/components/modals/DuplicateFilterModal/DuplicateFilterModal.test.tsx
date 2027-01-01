@@ -45,6 +45,19 @@ vi.mock("@/store/apiStore", () => ({
   },
 }));
 
+function touchPoint(x: number, y: number, identifier = 1) {
+  return { identifier, clientX: x, clientY: y };
+}
+
+function fireTouchTap(element: Element, x = 24, y = 24) {
+  const point = touchPoint(x, y);
+  fireEvent.touchStart(element, { touches: [point], changedTouches: [point] });
+  fireEvent.touchEnd(element, {
+    touches: [],
+    changedTouches: [point],
+  });
+}
+
 function metadata(fileId: number, hash: string) {
   return {
     file_id: fileId,
@@ -242,6 +255,101 @@ describe("DuplicateFilterModal", () => {
     expect(
       screen.getByText("Tap / click to switch to File One"),
     ).toBeInTheDocument();
+  });
+
+  it("switches comparison files on touch taps without click events", async () => {
+    await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    const single = document.querySelector(".duplicate-filter-single");
+    expect(single).toHaveAttribute("data-active-side", "a");
+
+    fireTouchTap(screen.getByTestId("viewer-1"));
+    expect(single).toHaveAttribute("data-active-side", "b");
+
+    fireTouchTap(screen.getByTestId("viewer-2"));
+    expect(single).toHaveAttribute("data-active-side", "a");
+  });
+
+  it("ignores a trailing synthetic click after a touch tap", async () => {
+    await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    const single = document.querySelector(".duplicate-filter-single");
+    const viewer = screen.getByTestId("viewer-1");
+
+    fireTouchTap(viewer);
+    expect(single).toHaveAttribute("data-active-side", "b");
+
+    fireEvent.click(viewer);
+    expect(single).toHaveAttribute("data-active-side", "b");
+  });
+
+  it("does not switch when a touch moves beyond the tap threshold", async () => {
+    await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    const single = document.querySelector(".duplicate-filter-single");
+    const viewer = screen.getByTestId("viewer-1");
+    const start = touchPoint(20, 20);
+    const end = touchPoint(20, 40);
+
+    fireEvent.touchStart(viewer, { touches: [start], changedTouches: [start] });
+    fireEvent.touchMove(viewer, { touches: [end], changedTouches: [end] });
+    fireEvent.touchEnd(viewer, { touches: [], changedTouches: [end] });
+
+    expect(single).toHaveAttribute("data-active-side", "a");
+  });
+
+  it("does not switch on multi-touch or pinch gestures", async () => {
+    await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    const single = document.querySelector(".duplicate-filter-single");
+    const viewer = screen.getByTestId("viewer-1");
+    const first = touchPoint(20, 20, 1);
+    const second = touchPoint(80, 20, 2);
+
+    fireEvent.touchStart(viewer, {
+      touches: [first],
+      changedTouches: [first],
+    });
+    fireEvent.touchStart(viewer, {
+      touches: [first, second],
+      changedTouches: [second],
+    });
+    fireEvent.touchEnd(viewer, {
+      touches: [],
+      changedTouches: [first, second],
+    });
+
+    expect(single).toHaveAttribute("data-active-side", "a");
+  });
+
+  it("does not switch when touching interactive or media elements", async () => {
+    await renderReadyToStart();
+    fireEvent.click(screen.getByRole("button", { name: "Start Filtering" }));
+    await screen.findByTestId("viewer-1");
+
+    const single = document.querySelector(".duplicate-filter-single");
+    const viewer = screen.getByTestId("viewer-1");
+
+    const control = document.createElement("button");
+    control.type = "button";
+    viewer.appendChild(control);
+    fireTouchTap(control);
+    expect(single).toHaveAttribute("data-active-side", "a");
+    control.remove();
+
+    const video = document.createElement("video");
+    viewer.appendChild(video);
+    fireTouchTap(video);
+    expect(single).toHaveAttribute("data-active-side", "a");
+    video.remove();
   });
 
   it("updates preparation options without losing event values", async () => {

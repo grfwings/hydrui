@@ -55,6 +55,13 @@ interface DuplicateFilterModalProps {
 
 type Stage = "prepare" | "filter" | "commit" | "done";
 
+function isViewerInteractiveTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest("button, a, input, select, textarea, video"))
+  );
+}
+
 function getTagCount(file: FileMetadata): number {
   const tags = new Set<string>();
   for (const service of Object.values(file.tags ?? {})) {
@@ -131,6 +138,12 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
   const [appliedTotal, setAppliedTotal] = useState(0);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{
+    identifier: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const lastTouchTapTimeRef = useRef(0);
   const currentPair = currentIndex !== null ? pairs[currentIndex] : undefined;
   const decisionCounts = useMemo(
     () => getDecisionCounts(decisions),
@@ -279,21 +292,103 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
     };
   }, [stage, currentPair]);
 
+  const toggleActiveSide = useCallback(() => {
+    if (metadata.a && metadata.b) {
+      setActiveSide((current) => (current === "a" ? "b" : "a"));
+    }
+  }, [metadata.a, metadata.b]);
+
   const handleViewerClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest("button, a, input, select, textarea, video")
-      ) {
+      if (isViewerInteractiveTarget(event.target)) {
         return;
       }
-      if (metadata.a && metadata.b) {
-        setActiveSide((current) => (current === "a" ? "b" : "a"));
+      // Browsers that emit a synthetic click after a touch tap should not
+      // toggle a second time. Mouse/trackpad clicks outside this window work.
+      if (Date.now() - lastTouchTapTimeRef.current < 700) {
+        return;
+      }
+      toggleActiveSide();
+    },
+    [toggleActiveSide],
+  );
+
+  const handleViewerTouchStart = useCallback(
+    (event: React.TouchEvent<HTMLDivElement>) => {
+      // Any multi-touch gesture (e.g. pinch) is not a tap.
+      if (event.touches.length !== 1) {
+        touchStartRef.current = null;
+        return;
+      }
+      if (isViewerInteractiveTarget(event.target)) {
+        touchStartRef.current = null;
+        return;
+      }
+      const touch = event.touches[0];
+      if (!touch) {
+        touchStartRef.current = null;
+        return;
+      }
+      touchStartRef.current = {
+        identifier: touch.identifier,
+        x: touch.clientX,
+        y: touch.clientY,
+      };
+    },
+    [],
+  );
+
+  const handleViewerTouchMove = useCallback(
+    (event: React.TouchEvent<HTMLDivElement>) => {
+      const touchStart = touchStartRef.current;
+      if (!touchStart) {
+        return;
+      }
+      if (event.touches.length !== 1) {
+        touchStartRef.current = null;
+        return;
+      }
+      const touch = event.touches[0];
+      if (!touch) {
+        touchStartRef.current = null;
+        return;
+      }
+      const movedX = Math.abs(touch.clientX - touchStart.x);
+      const movedY = Math.abs(touch.clientY - touchStart.y);
+      if (movedX > 12 || movedY > 12) {
+        touchStartRef.current = null;
       }
     },
-    [metadata.a, metadata.b],
+    [],
   );
+
+  const handleViewerTouchEnd = useCallback(
+    (event: React.TouchEvent<HTMLDivElement>) => {
+      const touchStart = touchStartRef.current;
+      if (!touchStart) {
+        return;
+      }
+      touchStartRef.current = null;
+      if (event.touches.length > 0) {
+        return;
+      }
+      const touch = event.changedTouches?.[0] ?? event.touches[0];
+      if (touch) {
+        const movedX = Math.abs(touch.clientX - touchStart.x);
+        const movedY = Math.abs(touch.clientY - touchStart.y);
+        if (movedX > 12 || movedY > 12) {
+          return;
+        }
+      }
+      lastTouchTapTimeRef.current = Date.now();
+      toggleActiveSide();
+    },
+    [toggleActiveSide],
+  );
+
+  const handleViewerTouchCancel = useCallback(() => {
+    touchStartRef.current = null;
+  }, []);
 
   const recordDecision = useCallback(
     (action: DuplicateFilterAction) => {
@@ -798,6 +893,10 @@ const DuplicateFilterModal: React.FC<DuplicateFilterModalProps> = ({
               <div
                 className="duplicate-filter-single-viewer"
                 onClick={handleViewerClick}
+                onTouchStart={handleViewerTouchStart}
+                onTouchMove={handleViewerTouchMove}
+                onTouchEnd={handleViewerTouchEnd}
+                onTouchCancel={handleViewerTouchCancel}
                 title={`Tap or click to switch to ${otherTitle}`}
               >
                 {metadataLoading ? (
