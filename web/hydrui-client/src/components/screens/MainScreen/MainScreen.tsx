@@ -3,6 +3,7 @@ import {
   ArrowTopRightOnSquareIcon,
   ArrowUpTrayIcon,
   Cog6ToothIcon,
+  FolderIcon,
   InformationCircleIcon,
   PlusIcon,
   TagIcon,
@@ -18,6 +19,7 @@ import {
 import AboutModal from "@/components/modals/AboutModal/AboutModal";
 import DemoModal from "@/components/modals/DemoModal/DemoModal";
 import ExternalActionModal from "@/components/modals/ExternalActionModal/ExternalActionModal";
+import ImportFoldersModal from "@/components/modals/ImportFoldersModal/ImportFoldersModal";
 import NewPageChooserModal from "@/components/modals/NewPageModal/NewPageChooserModal";
 import SettingsModal from "@/components/modals/SettingsModal/SettingsModal";
 import TranscriptionTranscriptModal from "@/components/modals/TranscriptionTranscriptModal/TranscriptionTranscriptModal";
@@ -32,7 +34,7 @@ import TabView from "@/components/widgets/TabView/TabView";
 import ToastContainer from "@/components/widgets/Toast/ToastContainer";
 import { NEW_PAGE_MIN_API_VERSION } from "@/constants/imports";
 import { useIsCompactLayout } from "@/hooks/useMediaQuery";
-import { useApiActions } from "@/store/apiStore";
+import { client, useApiActions } from "@/store/apiStore";
 import { MenuBarMenu } from "@/store/contextMenuStore";
 import { usePageStore } from "@/store/pageStore";
 import { useUIStateActions, useUIStateStore } from "@/store/uiStateStore";
@@ -59,6 +61,8 @@ const MainScreen = () => {
   const [externalActions, setExternalActions] = useState<ExternalAction[]>([]);
   const [showExternalActionsModal, setShowExternalActionsModal] =
     useState(false);
+  const [importFoldersAvailable, setImportFoldersAvailable] = useState(false);
+  const [showImportFoldersModal, setShowImportFoldersModal] = useState(false);
   const [showTagsSheet, setShowTagsSheet] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showNewPageModal, setShowNewPageModal] = useState(false);
@@ -96,6 +100,31 @@ const MainScreen = () => {
     },
     [],
   );
+
+  useEffect(() => {
+    // The import folder API is an optional Hydrus addition. Probe once on
+    // mount and stay silent if the endpoint is unavailable. Demo mode uses a
+    // fixed in-memory backend that does not implement the route.
+    if (isDemoMode) {
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    client
+      .getImportFolders(controller.signal)
+      .then(() => {
+        if (!cancelled && !controller.signal.aborted) {
+          setImportFoldersAvailable(true);
+        }
+      })
+      .catch(() => {
+        // Stock Hydrus returns 404 for this route; leave the menu item hidden.
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!externalActionsEnabled) {
@@ -238,6 +267,17 @@ const MainScreen = () => {
           disabled: !canCreateHydrusPages,
           onClick: () => setShowNewPageModal(true),
         },
+        ...(importFoldersAvailable
+          ? [
+              {
+                id: "import-folders",
+                label: "Import Folders...",
+                description: "List Hydrus import folders and check them now.",
+                icon: <FolderIcon />,
+                onClick: () => setShowImportFoldersModal(true),
+              },
+            ]
+          : []),
         ...(externalActionsEnabled && externalActions.length > 0
           ? [
               {
@@ -399,6 +439,9 @@ const MainScreen = () => {
           actions={externalActions}
           onClose={() => setShowExternalActionsModal(false)}
         />
+      )}
+      {showImportFoldersModal && (
+        <ImportFoldersModal onClose={() => setShowImportFoldersModal(false)} />
       )}
       {showSettingsModal && (
         <SettingsModal onClose={() => setShowSettingsModal(false)} />

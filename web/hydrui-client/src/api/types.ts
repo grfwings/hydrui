@@ -636,6 +636,36 @@ export interface DeleteFilesRequest extends FilesParam, FileDomainParam {
 
 export interface UndeleteFilesRequest extends FilesParam, FileDomainParam {}
 
+// Import folder management
+export const ImportFolderSchema = z.looseObject({
+  name: z.string(),
+  path: z.string(),
+  paused: z.boolean(),
+  check_regularly: z.boolean(),
+  check_period: z.number(),
+});
+
+export type ImportFolder = z.infer<typeof ImportFolderSchema>;
+
+export const ImportFoldersResponseSchema = z.looseObject({
+  import_folders_paused: z.boolean(),
+  import_folders: z.array(ImportFolderSchema),
+});
+
+export type ImportFoldersResponse = z.infer<typeof ImportFoldersResponseSchema>;
+
+export interface CheckImportFolderRequest {
+  name?: string;
+}
+
+export const CheckImportFolderResponseSchema = z.looseObject({
+  checked: z.array(z.string()),
+});
+
+export type CheckImportFolderResponse = z.infer<
+  typeof CheckImportFolderResponseSchema
+>;
+
 export interface HttpRequestOptions {
   body?: Blob | string | null;
   cache?: RequestCache;

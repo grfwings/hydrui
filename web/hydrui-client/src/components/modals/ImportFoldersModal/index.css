@@ -1,0 +1,213 @@
+@import "../modal-shared.css";
+
+.import-folders-modal-container {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+}
+
+.import-folders-modal-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 1rem;
+}
+
+.import-folders-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: var(--color-black);
+  opacity: 0.5;
+}
+
+.import-folders-modal-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-gray-800);
+  border-radius: var(--radius-lg);
+  max-width: var(--container-2xl);
+  width: 100%;
+  max-height: 85vh;
+  max-height: 85dvh;
+}
+
+.import-folders-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--color-gray-700);
+}
+
+.import-folders-modal-title {
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.import-folders-modal-close-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-gray-400);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.import-folders-modal-close-button:hover {
+  color: var(--color-white);
+}
+
+.import-folders-modal-close-icon {
+  height: 1.5rem;
+  width: 1.5rem;
+}
+
+.import-folders-modal-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.import-folders-status {
+  color: var(--color-gray-400);
+  font-size: var(--text-sm);
+}
+
+.import-folders-error {
+  color: var(--color-red-400);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.import-folders-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.import-folders-banner {
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+.import-folders-banner-warning {
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background-color: rgba(120, 53, 15, 0.2);
+  color: var(--color-yellow-300, #fde047);
+}
+
+.import-folders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-folders-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-gray-700);
+  border-radius: var(--radius-sm);
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
+.import-folders-item-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.import-folders-item-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.import-folders-name {
+  color: var(--color-white);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.import-folders-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.4375rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.import-folders-badge-active {
+  background-color: rgba(16, 185, 129, 0.2);
+  color: var(--color-green-400);
+}
+
+.import-folders-badge-paused {
+  background-color: rgba(245, 158, 11, 0.22);
+  color: var(--color-yellow-300, #fde047);
+}
+
+.import-folders-path {
+  color: var(--color-gray-300);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.import-folders-schedule {
+  color: var(--color-gray-400);
+  font-size: var(--text-xs, 0.75rem);
+}
+
+.import-folders-item-actions {
+  flex: none;
+}
+
+.import-folders-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-top: 1px solid var(--color-gray-700);
+}
+
+@media (max-width: 640px) {
+  .import-folders-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .import-folders-item-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+}
+
+@media (pointer: coarse) {
+  .import-folders-item-actions .push-button {
+    min-height: var(--touch-target, 44px);
+  }
+}

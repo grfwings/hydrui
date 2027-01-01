@@ -16,6 +16,9 @@ import {
   AddUrlResponseSchema,
   ArchiveFilesRequest,
   AssociateUrlRequest,
+  CheckImportFolderRequest,
+  CheckImportFolderResponse,
+  CheckImportFolderResponseSchema,
   ClearFileDeletionRecordRequest,
   ClosePageRequest,
   DeleteFilesRequest,
@@ -32,6 +35,8 @@ import {
   HttpClient,
   HttpRequestOptions,
   HttpResponse,
+  ImportFoldersResponse,
+  ImportFoldersResponseSchema,
   MigrateFilesRequest,
   NewPageRequest,
   NewPageResponse,
@@ -708,5 +713,29 @@ export class HydrusClient {
     body: ClearFileDeletionRecordRequest,
   ): Promise<void> {
     return this.postEmpty("/add_files/clear_file_deletion_record", { body });
+  }
+
+  /**
+   * List configured import folders (requires a Hydrus build with the
+   * manage_import_folders API).
+   */
+  async getImportFolders(signal?: AbortSignal): Promise<ImportFoldersResponse> {
+    return this.get(
+      "/manage_import_folders/get_import_folders",
+      ImportFoldersResponseSchema,
+      { signal },
+    );
+  }
+
+  /**
+   * Check one import folder, or all of them when no name is given.
+   */
+  async checkImportFolder(name?: string): Promise<CheckImportFolderResponse> {
+    const body: CheckImportFolderRequest = name === undefined ? {} : { name };
+    return this.post(
+      "/manage_import_folders/check_import_folder",
+      CheckImportFolderResponseSchema,
+      { body },
+    );
   }
 }

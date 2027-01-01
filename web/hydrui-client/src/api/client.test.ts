@@ -56,3 +56,121 @@ describe("HydrusClient caching", () => {
     expect(http.requests[0]?.options.cache).toBe("no-store");
   });
 });
+
+class StubHttpClient implements HttpClient {
+  requests: { url: string; options: HttpRequestOptions }[] = [];
+
+  constructor(
+    private readonly respond: (
+      url: string,
+      options: HttpRequestOptions,
+    ) => HttpResponse,
+  ) {}
+
+  async fetch(url: string, options: HttpRequestOptions): Promise<HttpResponse> {
+    this.requests.push({ url, options });
+    return this.respond(url, options);
+  }
+}
+
+function jsonHttpResponse(body: object, status = 200): HttpResponse {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("HydrusClient import folders", () => {
+  const foldersBody = {
+    import_folders_paused: false,
+    import_folders: [
+      {
+        name: "incoming",
+        path: "/imports/incoming",
+        paused: false,
+        check_regularly: true,
+        check_period: 3600,
+        extra_field: "ignored",
+      },
+    ],
+  };
+
+  it("fetches import folders with the abort signal and cache bypass", async () => {
+    const http = new StubHttpClient(() => jsonHttpResponse(foldersBody));
+    const client = new HydrusClient("http://hydrus.test", "key", http);
+    const controller = new AbortController();
+
+    const response = await client.getImportFolders(controller.signal);
+
+    expect(http.requests).toHaveLength(1);
+    expect(http.requests[0]?.url).toBe(
+      "http://hydrus.test/manage_import_folders/get_import_folders",
+    );
+    expect(http.requests[0]?.options.method).toBe("GET");
+    expect(http.requests[0]?.options.cache).toBe("no-store");
+    expect(http.requests[0]?.options.signal).toBe(controller.signal);
+    expect(response).toEqual({
+      import_folders_paused: false,
+      import_folders: [
+        {
+          name: "incoming",
+          path: "/imports/incoming",
+          paused: false,
+          check_regularly: true,
+          check_period: 3600,
+          extra_field: "ignored",
+        },
+      ],
+    });
+  });
+
+  it("checks one import folder by name", async () => {
+    const http = new StubHttpClient(() =>
+      jsonHttpResponse({ checked: ["incoming"] }),
+    );
+    const client = new HydrusClient("http://hydrus.test", "key", http);
+
+    const response = await client.checkImportFolder("incoming");
+
+    expect(http.requests).toHaveLength(1);
+    expect(http.requests[0]?.url).toBe(
+      "http://hydrus.test/manage_import_folders/check_import_folder",
+    );
+    expect(http.requests[0]?.options.method).toBe("POST");
+    expect(http.requests[0]?.options.cache).toBe("no-store");
+    expect(http.requests[0]?.options.body).toBe(
+      JSON.stringify({ name: "incoming" }),
+    );
+    expect(response).toEqual({ checked: ["incoming"] });
+  });
+
+  it("checks all import folders with an empty body", async () => {
+    const http = new StubHttpClient(() =>
+      jsonHttpResponse({ checked: ["incoming", "archive"] }),
+    );
+    const client = new HydrusClient("http://hydrus.test", "key", http);
+
+    const response = await client.checkImportFolder();
+
+    expect(http.requests[0]?.options.body).toBe("{}");
+    expect(response.checked).toEqual(["incoming", "archive"]);
+  });
+
+  it("surfaces Hydrus JSON errors such as paused or missing folders", async () => {
+    const http = new StubHttpClient(() =>
+      jsonHttpResponse(
+        {
+          error: "Import folders are paused.",
+          exception_type: "ConflictException",
+          status_code: 409,
+        },
+        409,
+      ),
+    );
+    const client = new HydrusClient("http://hydrus.test", "key", http);
+
+    await expect(client.checkImportFolder("missing")).rejects.toThrow(
+      "API error: 409 - Import folders are paused.",
+    );
+  });
+});
